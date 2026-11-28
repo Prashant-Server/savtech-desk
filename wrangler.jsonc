@@ -1,7 +1,13 @@
 {
   "name": "savtech-desk",
+  "main": "worker/index.js",
   "compatibility_date": "2025-11-01",
   "assets": {
-    "directory": "./public"
-  }
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/auth/*", "/rest/*", "/functions/*"]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "savtech-desk-db" }
+  ]
 }

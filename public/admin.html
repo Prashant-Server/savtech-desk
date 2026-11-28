@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Savtech Desk: manage logins</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef1f8;font:15px system-ui,-apple-system,Segoe UI,sans-serif;color:#18203a}
+.w{max-width:860px;margin:0 auto;padding:18px}h1{font-size:22px;margin:6px 0 2px}p.s{margin:0 0 16px;color:#5a6280;font-size:14px}
+.c{background:#fff;border-radius:12px;box-shadow:0 3px 16px rgba(31,58,138,.1);padding:16px;margin-bottom:16px}
+label{display:block;font-size:12.5px;font-weight:600;margin:0 0 3px}input,select{width:100%;padding:9px;border:1.5px solid #c9d0e4;border-radius:7px;font-size:15px;background:#fff}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end}
+button{padding:9px 14px;border:0;border-radius:7px;background:#1f3a8a;color:#fff;font-size:14px;font-weight:600;cursor:pointer}button.o{background:#e6eaf6;color:#1f3a8a}button.d{background:#b3261e}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid #e3e7f2;font-size:14px;vertical-align:middle}th{font-size:12px;color:#5a6280}
+.off{opacity:.5}.msg{min-height:20px;margin:8px 0;font-size:14px}.err{color:#b3261e}.ok{color:#1b6e3c}
+</style></head><body><div class="w">
+<h1>Manage logins</h1><p class="s">Only the Owner can add people, change roles, reset passwords or switch a login off.</p>
+<div class="c"><h3 style="margin:0 0 10px;font-size:16px">Add a person</h3>
+<div class="g">
+<div><label>Name</label><input id="nn" autocomplete="off"></div>
+<div><label>Email</label><input id="ne" type="email" autocomplete="off" autocapitalize="off"></div>
+<div><label>Password (8+ characters)</label><input id="np" type="text" autocomplete="off"></div>
+<div><label>Role</label><select id="nr"><option value="engineer">Engineer</option><option value="site_incharge">Site in-charge</option><option value="finance">Finance</option><option value="owner">Owner</option></select></div>
+<div><button id="add">Add login</button></div></div></div>
+<div class="msg" id="msg" role="status"></div>
+<div class="c"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+</div>
+<script src="config.js"></script><script src="core.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); }, ROLE = { owner: "Owner", site_incharge: "Site in-charge", finance: "Finance", engineer: "Engineer" };
+  function say(t, ok) { $("msg").textContent = t || ""; $("msg").className = "msg " + (ok ? "ok" : "err"); }
+  function call(method, path, body) {
+    return window.__srm.token().then(function (t) { return fetch(window.__srm.C.url + "/auth/v1/admin/users" + path, { method: method, headers: window.__srm.hdr(t), body: body ? JSON.stringify(body) : undefined }); })
+      .then(function (r) { return r.text().then(function (x) { var j = null; try { j = JSON.parse(x); } catch (e) {} if (!r.ok) throw new Error((j && (j.message || j.msg)) || "Failed (" + r.status + ")"); return j; }); });
+  }
+  function el(tag, txt) { var e = document.createElement(tag); if (txt != null) e.textContent = txt; return e; }
+  function load() {
+    call("GET", "").then(function (us) {
+      var tb = $("rows"); tb.textContent = "";
+      us.forEach(function (u) {
+        var tr = el("tr"); if (!u.active) tr.className = "off";
+        tr.appendChild(el("td", u.name)); tr.appendChild(el("td", u.email));
+        var tdr = el("td"), sel = el("select"); Object.keys(ROLE).forEach(function (k) { var o = el("option", ROLE[k]); o.value = k; if (k === u.role) o.selected = true; sel.appendChild(o); });
+        sel.onchange = function () { call("PATCH", "/" + encodeURIComponent(u.id), { role: sel.value }).then(function () { say("Role saved.", true); }, function (e) { say(e.message); load(); }); };
+        tdr.appendChild(sel); tr.appendChild(tdr);
+        tr.appendChild(el("td", u.active ? "Active" : "Switched off"));
+        var ta = el("td"), b1 = el("button", "Reset password"), b2 = el("button", u.active ? "Switch off" : "Switch on"); b1.className = "o"; b2.className = u.active ? "d" : "o"; b1.style.marginRight = "6px";
+        b1.onclick = function () { var p = prompt("New password for " + u.email + " (8+ characters):"); if (!p) return; call("PATCH", "/" + encodeURIComponent(u.id), { password: p }).then(function () { say("Password changed. Tell " + u.name + " the new password.", true); }, function (e) { say(e.message); }); };
+        b2.onclick = function () { call("PATCH", "/" + encodeURIComponent(u.id), { active: !u.active }).then(function () { load(); }, function (e) { say(e.message); }); };
+        ta.appendChild(b1); ta.appendChild(b2); tr.appendChild(ta); tb.appendChild(tr);
+      });
+    }, function (e) { say(e.message === "Only the owner can do this." ? "Only the Owner can open this page." : e.message); });
+  }
+  $("add").onclick = function () {
+    say("");
+    call("POST", "", { name: $("nn").value, email: $("ne").value, password: $("np").value, role: $("nr").value }).then(function () { say("Login added. Give them the email and password.", true); $("nn").value = $("ne").value = $("np").value = ""; load(); }, function (e) { say(e.message); });
+  };
+  load();
+})();
+</script></body></html>

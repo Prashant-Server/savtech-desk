@@ -3,3 +3,5 @@ PRIVATE-keep-secret.txt
 3_reminders.sql
 .env
 .dev.vars
+.wrangler/
+node_modules/

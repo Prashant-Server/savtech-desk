@@ -1,19 +1,19 @@
 # Savtech Desk
 
-Static web app (Supabase backend), served from `public/` on Cloudflare.
+One Cloudflare Worker + D1 database. No other service is needed.
 
-- `public/` – the website
-- `wrangler.jsonc` – Cloudflare config (serves `public/` as static assets)
-- `supabase/sql/1_schema.sql` – database schema
-- `supabase/functions/` – Edge Functions (`ai`, `notify`)
-- `docs-setup.md` – full setup guide (use Cloudflare instead of Netlify for step 6)
+- `public/` – the website (served as static assets)
+- `worker/index.js` – backend: logins, roles, shared data and sync
+- `wrangler.jsonc` – Cloudflare config (Worker, assets, D1 database `savtech-desk-db`)
+- `supabase/` – the original Supabase version, kept for reference only (not used)
 
-## Deploy on Cloudflare (Workers, from this repo)
+## Deploy
 Workers & Pages → Create application → Import a repository → `savtech-desk`
-- Project name: `savtech-desk`
-- Build command: *(leave empty)*
+- Build command: *(empty)*
 - Deploy command: `npx wrangler deploy`
-- Root directory: `/`
 
-## Before first use
-Edit `public/config.js`: set your Supabase Project URL and anon key. Then set Supabase → Authentication → URL Configuration → Site URL to your Cloudflare address.
+The database is created automatically on first deploy and its tables on the first request.
+
+## First use
+Open the site right after deploying. The first screen says "First-time setup": create your login. **That first login becomes the Owner**, so do this before sharing the address.
+Then use **Manage logins** (top bar, Owner only) to add engineers, finance and site in-charge, set roles and reset passwords.

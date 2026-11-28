@@ -1,4 +1,4 @@
-/* Service Report Desk, hosted edition: personal sign-in, shared team data (Supabase), push notifications, optional AI reader. */
+/* Service Report Desk, hosted edition: personal sign-in, shared team data (Cloudflare), push notifications, optional AI reader. */
 (function () {
   "use strict";
   var C = window.SRM_CONFIG || {}, SK = "srm-session", LU = "srm-last-uid";
@@ -161,7 +161,7 @@
   }
   function signOut() {
     var done = function () { endSession(); };
-    unregisterPush().then(function () { return token().then(function (t) { return fetch(C.url + "/auth/v1/logout", { method: "POST", headers: hdr(t) }); }); }).then(done, done);
+    unregisterPush().then(function () { return token().then(function (t) { return fetch(C.url + "/auth/v1/logout", { method: "POST", headers: hdr(t), body: JSON.stringify({ refresh_token: S.refresh_token }) }); }); }).then(done, done);
   }
 
   /* ---------- downloads ---------- */
@@ -263,7 +263,7 @@
     function setN() { if (!nb) return; var g = Notification.permission === "granted"; nb.textContent = g ? "🔔 Notifications on" : "🔔 Turn on notifications"; if (g) hint.textContent = ""; }
     bar.appendChild(btn("Sign out", function () { if (confirm("Sign out of Service Report Desk on this device?")) signOut(); }));
     document.body.insertBefore(bar, document.body.firstChild);
-    profile().then(function (p) { if (p.name) who.textContent = "Signed in as " + p.name + (p.role === "owner" ? " (owner)" : ""); });
+    profile().then(function (p) { if (p.name) who.textContent = "Signed in as " + p.name + (p.role === "owner" ? " (owner)" : ""); if (p.role === "owner") { var ad = btn("Manage logins", function () { window.open("admin.html", "_blank"); }); bar.insertBefore(ad, bar.lastChild); } });
     if (pushOK()) { setN(); if (Notification.permission === "granted") subscribePush(false).catch(function () {}); }
     if ("serviceWorker" in navigator) swReg().catch(function () {});
   });

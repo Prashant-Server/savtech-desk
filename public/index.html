@@ -18,6 +18,7 @@ a.l{display:inline-block;margin-top:14px;font-size:14px;color:#1f3a8a;cursor:poi
 <div class="card">
   <h1>Savtech Desk</h1><p class="sub" id="sub">Field Ops · Service Reports · Spares Prices<br>Sign in with your own login</p>
   <form id="f" autocomplete="on">
+    <div id="fn" hidden><label for="nm">Your name</label><input id="nm" type="text" autocomplete="name"></div>
     <div id="fe"><label for="em">Email</label><input id="em" type="email" autocomplete="username" required inputmode="email" autocapitalize="off"></div>
     <div id="fp"><label for="pw" id="pwl">Password</label><input id="pw" type="password" autocomplete="current-password" required minlength="6"></div>
     <div id="fp2" hidden><label for="pw2">Repeat the new password</label><input id="pw2" type="password" autocomplete="new-password" minlength="8"></div>
@@ -33,12 +34,20 @@ a.l{display:inline-block;margin-top:14px;font-size:14px;color:#1f3a8a;cursor:poi
   var mode = "login", recTok = "";
   function say(t, ok) { $("msg").textContent = t || ""; $("msg").className = "msg " + (ok ? "ok" : "err"); }
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
-  if (!C.url || !C.anonKey || /YOUR-PROJECT|PASTE/.test(C.url + C.anonKey)) { say("Setup is not finished: open config.js and paste your Supabase project address and key."); $("go").disabled = true; return; }
+  if (!C.url || !C.anonKey || /YOUR-PROJECT|PASTE/.test(C.url + C.anonKey)) { say("Setup is not finished: config.js is missing."); $("go").disabled = true; return; }
   /* already signed in? */
   if (!/[?&]out=1/.test(location.search)) { try { var s = JSON.parse(localStorage.getItem(SK) || "null"); if (s && s.refresh_token && s.user) { location.replace("app.html"); return; } } catch (e) {} }
   /* link from the "forgot password" email */
   var h = location.hash.replace(/^#/, ""), hp = {}; h.split("&").forEach(function (kv) { var a = kv.split("="); hp[a[0]] = decodeURIComponent(a[1] || ""); });
   if (hp.type === "recovery" && hp.access_token) { mode = "reset"; recTok = hp.access_token; history.replaceState(null, "", location.pathname); $("fe").hidden = true; $("pwl").textContent = "New password (at least 8 characters)"; $("pw").autocomplete = "new-password"; $("pw").minLength = 8; $("pw2").required = true; $("fp2").hidden = false; $("go").textContent = "Save new password"; $("forgot").hidden = true; $("sub").textContent = "Choose a new password"; }
+  function saveAndGo(j) {
+    j.expires_at = j.expires_at || Math.floor(Date.now() / 1000) + (j.expires_in || 3600);
+    try { localStorage.setItem(SK, JSON.stringify({ access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at, user: { id: j.user.id, email: j.user.email } })); } catch (e) { say("This browser is blocking storage, so sign-in cannot be kept. Turn off private mode."); $("go").disabled = false; return; }
+    location.replace("app.html");
+  }
+  fetch(C.url + "/auth/v1/settings").then(function (r) { return r.json(); }).then(function (j) {
+    if (j && j.setup && mode === "login") { mode = "setup"; $("fn").hidden = false; $("pw").autocomplete = "new-password"; $("pw").minLength = 8; $("pwl").textContent = "Choose a password (at least 8 characters)"; $("go").textContent = "Create the Owner login"; $("forgot").hidden = true; $("sub").innerHTML = "First-time setup<br>This first login becomes the Owner"; }
+  }).catch(function () {});
   function api(path, method, body, tok) {
     return fetch(C.url + path, { method: method, headers: { apikey: C.anonKey, "Content-Type": "application/json", Authorization: "Bearer " + (tok || C.anonKey) }, body: body ? JSON.stringify(body) : undefined })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, status: r.status, j: j }; }); });
@@ -53,6 +62,12 @@ a.l{display:inline-block;margin-top:14px;font-size:14px;color:#1f3a8a;cursor:poi
         say("Password saved. You can sign in now.", true); setTimeout(function () { location.replace("index.html?out=1"); }, 1500);
       }, netFail); return;
     }
+    if (mode === "setup") {
+      api("/auth/v1/signup", "POST", { email: $("em").value.trim(), password: $("pw").value, name: $("nm").value.trim() }).then(function (x) {
+        if (!x.ok || !x.j.access_token) { say((x.j && (x.j.msg || x.j.message)) || "Could not create the login.", false); $("go").disabled = false; return; }
+        saveAndGo(x.j);
+      }, netFail); return;
+    }
     api("/auth/v1/token?grant_type=password", "POST", { email: $("em").value.trim(), password: $("pw").value }).then(function (x) {
       if (!x.ok || !x.j.access_token) { say(x.status === 400 || x.status === 401 ? "Email or password is not correct." : "Could not sign in (" + x.status + "). Try again."); $("go").disabled = false; return; }
       var j = x.j; j.expires_at = j.expires_at || Math.floor(Date.now() / 1000) + (j.expires_in || 3600);
@@ -62,7 +77,7 @@ a.l{display:inline-block;margin-top:14px;font-size:14px;color:#1f3a8a;cursor:poi
   });
   $("forgot").addEventListener("click", function () {
     var em = $("em").value.trim(); if (!em) { say("Type your email above first, then press this again."); return; }
-    api("/auth/v1/recover", "POST", { email: em }).then(function (x) { if (x.ok) say("If this email has a login, a link to set a new password has been sent. If nothing arrives, ask the owner to reset it.", true); else say("Could not send the link. Ask the owner to reset your password."); }, netFail);
+    say("Ask the owner to reset your password: Manage logins, then Reset password.");
   });
 })();
 </script></body></html>
