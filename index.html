@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Savtech Desk: sign in</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f3a8a">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#eef1f8;font:16px system-ui,-apple-system,Segoe UI,sans-serif;color:#18203a;padding:16px}
+.card{background:#fff;border-radius:14px;box-shadow:0 6px 28px rgba(31,58,138,.15);padding:28px;width:100%;max-width:380px}
+h1{margin:0 0 4px;font-size:22px}p.sub{margin:0 0 18px;color:#5a6280;font-size:14px}
+label{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}
+input{width:100%;padding:12px;border:1.5px solid #c9d0e4;border-radius:8px;font-size:16px}input:focus{outline:none;border-color:#1f3a8a}
+button.p{width:100%;margin-top:18px;padding:13px;border:0;border-radius:8px;background:#1f3a8a;color:#fff;font-size:16px;font-weight:600;cursor:pointer}button.p:disabled{opacity:.6}
+a.l{display:inline-block;margin-top:14px;font-size:14px;color:#1f3a8a;cursor:pointer;text-decoration:underline}
+.msg{margin-top:14px;font-size:14px;min-height:20px}.err{color:#b3261e}.ok{color:#1b6e3c}
+</style></head><body>
+<div class="card">
+  <h1>Savtech Desk</h1><p class="sub" id="sub">Field Ops · Service Reports · Spares Prices<br>Sign in with your own login</p>
+  <form id="f" autocomplete="on">
+    <div id="fe"><label for="em">Email</label><input id="em" type="email" autocomplete="username" required inputmode="email" autocapitalize="off"></div>
+    <div id="fp"><label for="pw" id="pwl">Password</label><input id="pw" type="password" autocomplete="current-password" required minlength="6"></div>
+    <div id="fp2" hidden><label for="pw2">Repeat the new password</label><input id="pw2" type="password" autocomplete="new-password" minlength="8"></div>
+    <button class="p" id="go" type="submit">Sign in</button>
+  </form>
+  <a class="l" id="forgot">Forgot password?</a>
+  <div class="msg" id="msg" role="status"></div>
+</div>
+<script src="config.js"></script>
+<script>
+(function () {
+  var C = window.SRM_CONFIG || {}, SK = "srm-session", $ = function (i) { return document.getElementById(i); };
+  var mode = "login", recTok = "";
+  function say(t, ok) { $("msg").textContent = t || ""; $("msg").className = "msg " + (ok ? "ok" : "err"); }
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
+  if (!C.url || !C.anonKey || /YOUR-PROJECT|PASTE/.test(C.url + C.anonKey)) { say("Setup is not finished: open config.js and paste your Supabase project address and key."); $("go").disabled = true; return; }
+  /* already signed in? */
+  if (!/[?&]out=1/.test(location.search)) { try { var s = JSON.parse(localStorage.getItem(SK) || "null"); if (s && s.refresh_token && s.user) { location.replace("app.html"); return; } } catch (e) {} }
+  /* link from the "forgot password" email */
+  var h = location.hash.replace(/^#/, ""), hp = {}; h.split("&").forEach(function (kv) { var a = kv.split("="); hp[a[0]] = decodeURIComponent(a[1] || ""); });
+  if (hp.type === "recovery" && hp.access_token) { mode = "reset"; recTok = hp.access_token; history.replaceState(null, "", location.pathname); $("fe").hidden = true; $("pwl").textContent = "New password (at least 8 characters)"; $("pw").autocomplete = "new-password"; $("pw").minLength = 8; $("pw2").required = true; $("fp2").hidden = false; $("go").textContent = "Save new password"; $("forgot").hidden = true; $("sub").textContent = "Choose a new password"; }
+  function api(path, method, body, tok) {
+    return fetch(C.url + path, { method: method, headers: { apikey: C.anonKey, "Content-Type": "application/json", Authorization: "Bearer " + (tok || C.anonKey) }, body: body ? JSON.stringify(body) : undefined })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, status: r.status, j: j }; }); });
+  }
+  function netFail() { say("Cannot reach the server. Check the internet and try again."); $("go").disabled = false; }
+  $("f").addEventListener("submit", function (ev) {
+    ev.preventDefault(); say(""); $("go").disabled = true;
+    if (mode === "reset") {
+      if ($("pw").value !== $("pw2").value) { say("The two passwords are not the same."); $("go").disabled = false; return; }
+      api("/auth/v1/user", "PUT", { password: $("pw").value }, recTok).then(function (x) {
+        if (!x.ok) { say((x.j && (x.j.msg || x.j.message)) || "Could not save the password. Ask for a new link."); $("go").disabled = false; return; }
+        say("Password saved. You can sign in now.", true); setTimeout(function () { location.replace("index.html?out=1"); }, 1500);
+      }, netFail); return;
+    }
+    api("/auth/v1/token?grant_type=password", "POST", { email: $("em").value.trim(), password: $("pw").value }).then(function (x) {
+      if (!x.ok || !x.j.access_token) { say(x.status === 400 || x.status === 401 ? "Email or password is not correct." : "Could not sign in (" + x.status + "). Try again."); $("go").disabled = false; return; }
+      var j = x.j; j.expires_at = j.expires_at || Math.floor(Date.now() / 1000) + (j.expires_in || 3600);
+      try { localStorage.setItem(SK, JSON.stringify({ access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at, user: { id: j.user.id, email: j.user.email } })); } catch (e) { say("This browser is blocking storage, so sign-in cannot be kept. Turn off private mode."); $("go").disabled = false; return; }
+      location.replace("app.html");
+    }, netFail);
+  });
+  $("forgot").addEventListener("click", function () {
+    var em = $("em").value.trim(); if (!em) { say("Type your email above first, then press this again."); return; }
+    api("/auth/v1/recover", "POST", { email: em }).then(function (x) { if (x.ok) say("If this email has a login, a link to set a new password has been sent. If nothing arrives, ask the owner to reset it.", true); else say("Could not send the link. Ask the owner to reset your password."); }, netFail);
+  });
+})();
+</script></body></html>

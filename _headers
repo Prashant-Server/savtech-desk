@@ -1,0 +1,9 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  X-Robots-Tag: noindex
+  X-Frame-Options: SAMEORIGIN
+/sw.js
+  Cache-Control: no-cache
+/version.json
+  Cache-Control: no-store

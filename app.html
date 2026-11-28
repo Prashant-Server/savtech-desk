@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Savtech Desk</title>
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;font:14px system-ui,-apple-system,Segoe UI,sans-serif;background:#eef1f8;color:#18203a;padding-top:env(safe-area-inset-top)}
+#tabs{display:flex;gap:4px;padding:6px 10px 0;background:#1f3a8a;overflow-x:auto;flex:0 0 auto}
+#tabs button{border:0;background:rgba(255,255,255,.12);color:#fff;padding:10px 16px;border-radius:10px 10px 0 0;font-size:15px;font-weight:600;cursor:pointer;white-space:nowrap}
+#tabs button[aria-selected=true]{background:#fff;color:#1f3a8a}
+#frames{position:relative;flex:1 1 auto;min-height:0;background:#fff}
+#frames iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}
+#upd{display:none;padding:8px 12px;background:#fff4d6;color:#5b4300;font-size:13px;text-align:center}
+#upd button{margin-left:8px;padding:4px 10px}
+</style></head><body>
+<div id="upd">A newer version of the app is ready. <button id="updGo" type="button">Update now</button></div>
+<div id="tabs" role="tablist"></div>
+<div id="frames"></div>
+<script src="config.js"></script>
+<script src="core.js"></script>
+<script>
+(function () {
+  var MODS = [
+    { id: "reports", label: "Service Reports", src: "reports.html", roles: ["owner", "site_incharge", "finance", "engineer"] },
+    { id: "fieldops", label: "Field Ops", src: "fieldops.html", roles: ["owner", "site_incharge", "finance", "engineer"] },
+    { id: "prices", label: "Spares Price Desk", src: "prices.html", roles: ["owner", "site_incharge", "finance"] }
+  ];
+  var tabs = document.getElementById("tabs"), frames = document.getElementById("frames"), cur = "", made = {}, role = "engineer";
+  function show(id, hash) {
+    var m = MODS.filter(function (x) { return x.id === id; })[0]; if (!m || m.roles.indexOf(role) < 0) return;
+    cur = id; try { localStorage.setItem("srm-last-mod", id); } catch (e) {}
+    Array.prototype.forEach.call(tabs.children, function (b) { b.setAttribute("aria-selected", b.dataset.id === id ? "true" : "false"); });
+    Object.keys(made).forEach(function (k) { made[k].style.display = k === id ? "block" : "none"; });
+    if (!made[id]) { var f = document.createElement("iframe"); f.title = m.label; f.allow = "camera; microphone; geolocation; clipboard-write; fullscreen"; f.src = m.src + (hash || ""); frames.appendChild(f); made[id] = f; }
+    else if (hash) { try { made[id].contentWindow.location.hash = hash; } catch (e) {} }
+  }
+  function route() {
+    var h = location.hash.replace(/^#/, "");
+    if (h === "visits") return show("reports", "#visits");
+    if (/^(reports|fieldops|prices)$/.test(h)) return show(h);
+    var last = ""; try { last = localStorage.getItem("srm-last-mod") || ""; } catch (e) {}
+    show(last || (role === "engineer" ? "reports" : "fieldops"));
+  }
+  window.addEventListener("hashchange", route);
+  window.__srm.profile().then(function (p) {
+    role = p.role || "engineer";
+    MODS.forEach(function (m) {
+      if (m.roles.indexOf(role) < 0) return;
+      var b = document.createElement("button"); b.type = "button"; b.dataset.id = m.id; b.textContent = m.label; b.setAttribute("role", "tab");
+      b.onclick = function () { history.replaceState(null, "", "#" + m.id); show(m.id); };
+      tabs.appendChild(b);
+    });
+    route();
+  });
+  /* new version of the app: tell people, and reload by itself when the page is not in use */
+  var loaded = null;
+  function check() {
+    fetch("version.json?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      if (!j) return; if (loaded === null) { loaded = j.v; return; }
+      if (j.v !== loaded) { document.getElementById("upd").style.display = "block"; if (document.visibilityState === "hidden") location.reload(); }
+    }).catch(function () {});
+  }
+  document.getElementById("updGo").onclick = function () { location.reload(); };
+  check(); setInterval(check, 300000);
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden" && document.getElementById("upd").style.display === "block") location.reload(); });
+})();
+</script></body></html>
