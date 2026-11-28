@@ -1,0 +1,5 @@
+PRIVATE-keep-secret.txt
+*price_data*.sql
+3_reminders.sql
+.env
+.dev.vars
