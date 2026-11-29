@@ -26882,6 +26882,14 @@ window.SV_KB = (function () {
     }
   });
 
+  /* open a saved service report by id (used by the visit's "View report") */
+  window.__openSaved = function (id, mode) {
+    var r0 = reportById(id); if (!r0) { toast("That report is not on this device or in the team data yet."); return false; }
+    leaveReport(); if (!load(K.rep + r0.id, null)) { var cp = clone(r0); delete cp.fromTeam; store(K.rep + cp.id, cp); LIB.unshift({ id: cp.id, title: libTitle(cp), updated: cp.updated || Date.now(), count: cp.eq.length, type: cp.m.type }); store(K.lib, LIB); ALLV++; }
+    openReport(r0.id); editing = {}; renderAll(); showView("report");
+    if (mode) setTimeout(function () { var b = $(mode === "word" ? "dlDocx" : "dlPdf"); if (b) b.click(); }, 600);
+    return true;
+  };
   /* start the new service report from a planned visit (called by Field Ops "Create report"): site, date and engineer come from the visit */
   window.__startFromVisit = function (x) {
     leaveReport(); var r = blankReport(), site = String(x.site || ""), so = SITES.find(function (s) { return s.location.toLowerCase() === site.toLowerCase(); }), cl = D0.clients.find(function (c) { return c.key === (so && so.client) || c.key === x.client; }) || D0.clients[0], pp = PEOPLE[String(x.eng || "").toLowerCase()], d = x.date || today();

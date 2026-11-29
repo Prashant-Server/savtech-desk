@@ -125,6 +125,14 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
       else if (n > 80) clearInterval(t);
     }, 250);
   };
+  window.viewReport = function (id, mode) {
+    location.hash = "#newreport"; open("newreport");
+    var n = 0, t = setInterval(function () {
+      n++; var f = made.reports, w = f && f.contentWindow;
+      if (w && f.__loaded && typeof w.__openSaved === "function") { clearInterval(t); try { w.__openSaved(id, mode); } catch (e) {} }
+      else if (n > 80) clearInterval(t);
+    }, 250);
+  };
   window.__shell = { made: made, open: open, frameFor: frameFor, current: function () { return cur; }, byMod: function (m) { var k = Object.keys(byId).filter(function (i) { return byId[i].t && byId[i].t.mod === m; })[0]; return k && byId[k].t; }, onFrame: null };
   /* links from other pages and from notifications: #visits, #reports, #fieldops, #prices, #home ... */
   var ALIAS = { reports: "newreport", fieldops: "pipeline" };
