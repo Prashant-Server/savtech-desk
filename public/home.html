@@ -47,7 +47,11 @@ h3{margin:0 0 8px;font-size:15px}table{width:100%;border-collapse:collapse}th,td
       var fv = (DB.fo_visits || []).filter(function (v) { return v.status !== "Cancelled" && v.status !== "Completed"; });
       k.appendChild(tile("Field Ops visits not assigned", fv.filter(function (v) { return !v.engineerId; }).length, "fieldops", "", true));
       k.appendChild(tile("Purchase orders", (DB.fo_purchaseOrders || []).length, "fieldops"));
-      k.appendChild(tile("Invoices", (DB.fo_invoices || []).length, "fieldops"));
+      var inv = DB.fo_invoices || [], pay = DB.fo_payments || [], unpaid = inv.filter(function (i) { return i.status !== "paid"; });
+      var out = unpaid.reduce(function (a, i) { var tot = Number(i.grandTotal || i.totalWithGst || 0), rec = pay.filter(function (p) { return p.invoiceId === i.id; }).reduce(function (b, p) { return b + Number(p.amount || 0) + Number(p.tds || 0); }, 0); return a + Math.max(0, tot - rec); }, 0);
+      k.appendChild(tile("Unpaid invoices", unpaid.length, "fieldops", "", true));
+      k.appendChild(tile("Outstanding to receive", "₹" + Math.round(out).toLocaleString("en-IN"), "fieldops", "", out > 0));
+      k.appendChild(tile("Draft quotations", (DB.fo_quotations || []).filter(function (q) { return q.status === "draft"; }).length, "fieldops"));
       k.appendChild(tile("Spares with a price", (DB.spares || []).filter(function (s) { return s.price != null; }).length, "prices"));
     } else k.appendChild(tile("Spares in the catalogue", (DB.spares || []).length, "reports"));
     $("vh").textContent = office() ? "Upcoming and overdue visits (everyone)" : "My upcoming and overdue visits";
@@ -70,7 +74,7 @@ h3{margin:0 0 8px;font-size:15px}table{width:100%;border-collapse:collapse}th,td
     function b(t, m, h, o) { var x = el("button", t, o ? "o" : ""); x.onclick = function () { open(m, h); }; g.appendChild(x); }
     b("New service report", "reports"); b("Visits & tasks", "reports", "#visits", true); b("Field Ops", "fieldops", "", true); if (office()) b("Spares Price Desk", "prices", "", true);
     ["visits", "tasks", "reports"].forEach(watch);
-    if (office()) ["fo_visits", "fo_purchaseOrders", "fo_invoices"].forEach(watch);
+    if (office()) ["fo_visits", "fo_purchaseOrders", "fo_invoices", "fo_payments", "fo_quotations"].forEach(watch);
     function sp() { window.__srm.rest("GET", "spares").then(function (r) { return r.ok ? r.json() : []; }).then(function (a) { DB.spares = a; draw(); }).catch(function () {}); }
     sp(); setInterval(sp, 60000); draw();
   });
