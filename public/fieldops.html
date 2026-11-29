@@ -1189,11 +1189,27 @@ function saveVisit(id){
   sDB(db);CM();_vFile=null;_vFileName='';pgVisits();
 }
 
+/* reports made in the NEW Service Report form: every screen here must open that one, never the old-format copy */
+function newRepId(r){
+  if(!r)return '';
+  if(r.fromServiceReport)return r.fromServiceReport;
+  const tw=rDB().reports.find(x=>x.fromServiceReport&&x.visitId&&x.visitId===r.visitId);
+  return tw?tw.fromServiceReport:'';
+}
+function goNewRep(r,mode){
+  const id=newRepId(r),sh=(window.parent&&window.parent.viewReport)?window.parent:(window.top&&window.top.viewReport?window.top:null);
+  if(!id||!sh)return false;
+  CM();sh.viewReport(id,mode);return true;
+}
+function visitReports(vid){
+  const all=rDB().reports.filter(r=>r.visitId===vid),nw=all.filter(r=>r.fromServiceReport);
+  return nw.length?nw:all;
+}
 function viewVisit(id){
   const db=rDB();const v=db.visits.find(x=>x.id===id);if(!v)return;
   const eng=db.users.find(u=>u.id===v.engineerId);
   const po=db.purchaseOrders.find(p=>p.id===v.poId);
-  const rpts=db.reports.filter(r=>r.visitId===id);
+  const rpts=visitReports(id);
   const ci=v.checkIn;
   // HPCL contract info
   let hpclHtml='';
@@ -1246,7 +1262,7 @@ function viewVisit(id){
     <div class="bold mb-8">Reports (${rpts.length})</div>
     ${rpts.length?rpts.map(r=>`<div class="flex gap-8 items-center mb-8">
       <span class="bold">${r.reportNo}</span> <span class="txt-fg2">${fmt(r.rdate)}</span>
-      <button class="btn btn-s btn-xs" onclick="CM();${r.fromServiceReport&&window.parent&&window.parent.viewReport?`window.parent.viewReport('${r.fromServiceReport}')`:`viewR('${r.id}')`}">View Report</button>
+      <button class="btn btn-s btn-xs" onclick="CM();viewR('${r.id}')">View Report</button>
     </div>`).join(''):'<p class="txt-fg2 mb-8">No reports yet</p>'}
     <button class="btn btn-g btn-sm" onclick="CM();openAddReport('${id}')">+ Create Report</button>
     ${v.notes?`<div class="sep"></div><div><label>Notes</label><div>${v.notes}</div></div>`:''}
@@ -1259,7 +1275,7 @@ function pgMyVisits(){
   const db=rDB();
   const myV=db.visits.filter(v=>v.engineerId===CU.id).slice().reverse();
   const rows=myV.length?myV.map(v=>{
-    const rpts=db.reports.filter(r=>r.visitId===v.id);
+    const rpts=visitReports(v.id);
     return`<tr>
       <td class="bold">${v.visitNo}</td><td>${v.customer}</td><td>${v.location||'-'}</td>
       <td>${fmt(v.visitDate)}</td><td>${v.travelMode||'-'}</td>
@@ -1693,7 +1709,7 @@ function saveReport(editId){
 
 function viewR(id){
   const db=rDB();const r=db.reports.find(x=>x.id===id);if(!r)return;
-  if(r.fromServiceReport&&window.parent&&window.parent!==window&&window.parent.viewReport){window.parent.viewReport(r.fromServiceReport);return;}
+  if(goNewRep(r))return;
   const q=db.quotations.find(x=>x.reportId===id);
   const eqRows=r.equipment.map(eq=>`<tr>
     <td>${eq.srNo}</td><td>${eq.tankNo||'-'}</td><td>${eq.productLine||'-'}</td>
@@ -1753,6 +1769,7 @@ function viewR(id){
 }
 
 function openEditReport(id){
+  if(goNewRep(rDB().reports.find(x=>x.id===id)))return;
   const db=rDB();const r=db.reports.find(x=>x.id===id);if(!r)return;
   // restore equipment list from saved report
   _rEqList=r.equipment.map(eq=>({...eq,
@@ -2134,7 +2151,7 @@ function exportDoc(html, title, mode){
   // For word: user can File > Save As from the new window, Word can open HTML
 }
 
-function exportR(id,mode){const r=rDB().reports.find(x=>x.id===id);if(r&&r.fromServiceReport&&window.parent&&window.parent!==window&&window.parent.viewReport){window.parent.viewReport(r.fromServiceReport,mode);return;}exportDoc(genReportDoc(id),id,mode);}
+function exportR(id,mode){const r=rDB().reports.find(x=>x.id===id);if(goNewRep(r,mode))return;exportDoc(genReportDoc(id),id,mode);}
 function exportQ(id,mode){exportDoc(genQuotDoc(id),id,mode);}
 
 function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
