@@ -567,14 +567,8 @@ function _visitStage(v,db){
   const hasReport=db.reports.find(r=>r.visitId===v.id);
   if(v.status==='Completed'){
     if(!hasReport)return'report_pending';
-    const rpt=hasReport;
-    const spares=rpt.site&&rpt.site.requiredSpares&&rpt.site.requiredSpares.filter(s=>s.name).length>0;
-    const hasQuote=db.quotations.find(q=>q.reportId===rpt.id||q.visitId===v.id);
-    if(spares&&!hasQuote)return'quotation_needed';
-    const hasInv=db.invoices.find(i=>i.visitId===v.id||i.reportId===rpt.id);
-    if(!hasInv)return'invoice_needed';
-    const hasPay=db.payments.find(p=>p.invoiceId&&db.invoices.find(i=>i.id===p.invoiceId&&(i.visitId===v.id||i.reportId===rpt.id)));
-    return hasPay?'paid':'invoice_pending';
+    const J=jobInfo(v,db);                       // same rules as the Job tracker, so the strip and the tracker always agree
+    return J.finished?'paid':['','report_pending','quotation_needed','order_wait','invoice_needed','invoice_pending'][J.now]||'report_pending';
   }
   if(v.status==='In Progress')return'in_progress';
   // Scheduled
@@ -608,6 +602,49 @@ function doAssign(visitId){
   sDB(db);CM();pgDashboard();
 }
 
+/* ---- one job, one line: Visit > Report > Quotation > Order > Invoice > Payment, and where it is stuck ---- */
+function jobInfo(v,db){
+  const reports=db.reports.filter(r=>r.visitId===v.id),rep=reports[0]||null;
+  const qs=db.quotations.filter(q=>q.visitId===v.id||reports.some(r=>(q.reportId&&q.reportId===r.id)||(q.fromServiceReport&&q.fromServiceReport===r.fromServiceReport))),q=qs[0]||null;
+  const needQ=!!q||!!(rep&&rep.site&&(rep.site.requiredSpares||[]).some(s=>s&&s.name));
+  const invs=db.invoices.filter(i=>i.visitId===v.id||(rep&&i.reportId===rep.id)||qs.some(x=>x.id===i.quotationId));
+  const chs=(db.challans||[]).filter(c=>c.linkedRef&&(qs.some(x=>x.id===c.linkedRef)||invs.some(x=>x.id===c.linkedRef)));
+  const bill=invs[0]||chs[0]||null,pays=db.payments.filter(p=>invs.some(i=>i.id===p.invoiceId));
+  const due=invs.reduce((s,i)=>s+Number(i.grandTotal||i.totalWithGst||0),0),got=pays.reduce((s,p)=>s+Number(p.amount||0),0);
+  const paid=invs.length?(pays.length&&(due<=0||got>=due-1)):(chs.length&&!invs.length?true:false);
+  const sent=q&&(q.status==='submitted'||q.orderReceived);
+  const S=[
+    {k:'Visit',st:!v.engineerId?'todo':v.status==='Completed'?'done':'todo',date:v.visitDate,next:!v.engineerId?'Assign an engineer':v.status==='In Progress'?'Engineer is at site':'Visit not done yet'},
+    {k:'Report',st:rep?'done':'todo',date:rep&&rep.rdate,next:'Service report not made'},
+    {k:'Quotation',st:!needQ?'skip':sent?'done':'todo',date:q&&q.quotDate,next:q?'Draft quotation ready: check and send it':'Quotation not made'},
+    {k:'Order',st:!needQ?'skip':q&&q.orderReceived?'done':'todo',date:q&&q.orderDate,next:'Waiting for the customer order'},
+    {k:'Invoice',st:bill?'done':'todo',date:bill&&(bill.invoiceDate||bill.challanDate),next:'Make the invoice or challan'},
+    {k:'Payment',st:paid?'done':'todo',date:pays.length?pays[pays.length-1].date:'',next:invs.length?'Waiting for payment':'Payment not recorded'}];
+  let now=-1;S.forEach((s,i)=>{if(now<0&&s.st==='todo')now=i;});
+  if(now>=0)S[now].st='now';
+  let ref=v.visitDate;for(let i=0;i<S.length;i++){if(S[i].st==='done'&&S[i].date)ref=S[i].date;}
+  const days=ref?Math.max(0,Math.floor((new Date(today())-new Date(ref))/864e5)):0;
+  const overdue=invs.some(i=>i.dueDate&&i.dueDate<today())&&now===5;
+  return{S,now,next:now>=0?S[now].next:'All done',days,stuck:now>=0&&(days>7||overdue),overdue,finished:now<0};
+}
+function jobChain(v,db){
+  const J=jobInfo(v,db),col={done:'#1b9e4b',now:'#d62d2d',todo:'#c9d1e8',skip:'#e5e8f2'};
+  return`<div style="display:flex;align-items:flex-start;gap:0;overflow-x:auto;padding:4px 0">${J.S.map((s,i)=>`<div style="display:flex;align-items:center"><div style="text-align:center;min-width:58px"><div style="width:22px;height:22px;border-radius:50%;background:${col[s.st]};color:#fff;margin:0 auto;font-size:13px;line-height:22px;font-weight:700">${s.st==='done'?'✓':s.st==='now'?'!':s.st==='skip'?'–':''}</div><div style="font-size:11px;margin-top:3px;color:${s.st==='now'?'#d62d2d':'#5a6280'};font-weight:${s.st==='now'?700:500}">${s.k}</div></div>${i<5?`<div style="width:16px;height:2px;background:${s.st==='done'?'#1b9e4b':'#c9d1e8'};margin-bottom:14px"></div>`:''}</div>`).join('')}</div>`;
+}
+let _jobF='open';
+function setJobF(f){_jobF=f;pgDashboard();}
+function jobCard(db){
+  const rows=db.visits.filter(v=>v.status!=='Cancelled').map(v=>({v,J:jobInfo(v,db)}));
+  const open=rows.filter(r=>!r.J.finished),stuck=open.filter(r=>r.J.stuck),done=rows.filter(r=>r.J.finished);
+  const list=(_jobF==='stuck'?stuck:_jobF==='done'?done:open).slice().sort((a,b)=>(b.J.stuck-a.J.stuck)||(b.J.days-a.J.days)).slice(0,40);
+  const chip=(k,l,n)=>`<button class="btn ${_jobF===k?'btn-p':'btn-s'} btn-xs" onclick="setJobF('${k}')">${l} (${n})</button>`;
+  return`<div class="card"><div class="card-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><span>🧭 Job tracker: where every job is</span><span style="display:flex;gap:6px">${chip('open','Open',open.length)}${chip('stuck','Stuck over 7 days',stuck.length)}${chip('done','Finished',done.length)}</span></div>
+  ${list.length?`<div class="tbl-wrap"><table><tr><th>Job</th><th>Progress</th><th>What is next</th><th></th></tr>${list.map(({v,J})=>{const eng=db.users.find(u=>u.id===v.engineerId);return`<tr>
+   <td><div class="bold">${v.visitNo||'Visit'}</div><div class="txt-fg2" style="font-size:12px">${v.location||'-'}${eng?' · '+eng.name:''}</div></td>
+   <td>${jobChain(v,db)}</td>
+   <td>${J.finished?'<span class="txt-good">✅ Paid / complete</span>':`<div style="font-weight:600;color:${J.stuck?'#d62d2d':'inherit'}">${J.overdue?'Payment overdue. ':''}${J.next}</div><div class="txt-fg2" style="font-size:12px">${J.days} day${J.days===1?'':'s'} since last step${J.stuck?' ⚠':''}</div>`}</td>
+   <td><button class="btn btn-s btn-xs" onclick="viewVisit('${v.id}')">Open</button></td></tr>`;}).join('')}</table></div>`:'<p class="txt-fg2" style="margin:8px 0">Nothing here.</p>'}</div>`;
+}
 function pgDashboard(){
   const db=rDB();
   const u=CU;
@@ -638,6 +675,7 @@ function pgDashboard(){
       </div>${idx<PIPE.length-1?'<div class="pipe-arrow">›</div>':''}`).join('')}
     </div>`;
 
+    html+=jobCard(db);
     // ── Stats ──
     const openPO=db.purchaseOrders.filter(p=>p.status==='Open').length;
     const totalReceived=db.payments.reduce((s,p)=>s+Number(p.amount||0),0);
@@ -1255,6 +1293,7 @@ function viewVisit(id){
       ${po?`<div class="form-group"><label>Linked PO</label><div>${po.poNo}</div></div>`:''}
       ${v.travelMode?`<div class="form-group"><label>Travel Mode</label><div>🚄 ${v.travelMode} — ${v.travelFrom||''} → ${v.travelTo||''}</div></div>`:''}
     </div>
+    <div class="sep"></div><div class="bold mb-8">Job progress</div>${jobChain(v,db)}
     ${hpclHtml}
     ${v.travelFile?`<div class="mt-8"><a href="${v.travelFile}" target="_blank" class="btn btn-s btn-sm">📎 View Travel Doc</a></div>`:''}
     ${ci?`<div class="sep"></div><div class="gps-box"><strong>✅ Checked In</strong> at ${fmt(ci.date)} ${ci.time||''}<div class="gps-coords">${ci.lat?`📍 ${ci.lat.toFixed(5)}, ${ci.lng.toFixed(5)}`:'Location not captured'}</div>${ci.note?`<div class="mt-8">${ci.note}</div>`:''}</div>`:''}

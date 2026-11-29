@@ -21,6 +21,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;
 <div><label>Role</label><select id="nr"><option value="engineer">Engineer</option><option value="site_incharge">Site in-charge</option><option value="finance">Finance</option><option value="owner">Owner</option></select></div>
 <div><button id="add">Add login</button></div></div></div>
 <div class="msg" id="msg" role="status"></div>
+<div id="lh" style="display:none;background:#fff;border:1px solid #c9d1e8;border-radius:8px;padding:10px 14px;margin:10px 0;font-size:14px;line-height:1.7"></div>
 <div class="c"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
 <h1 style="margin-top:22px">Notice on the sign-in page</h1><p class="s">A short message everyone sees before signing in, for example "Office closed Monday". Leave empty to remove it.</p>
 <div class="c"><div class="g"><div style="grid-column:1/-1"><input id="ntx" maxlength="300" placeholder="Type the notice"></div><div><button id="nts">Save notice</button></div></div><div class="msg" id="ntm"></div></div>
@@ -57,7 +58,12 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;
         b2.onclick = function () { call("PATCH", "/" + encodeURIComponent(u.id), { active: !u.active }).then(function () { load(); }, function (e) { say(e.message); }); };
         var b3 = el("button", "Reset code"); b3.className = "o"; b3.style.marginRight = "6px"; b3.title = "Give the person a one-time 6-digit code (valid 24 hours). They press Forgot password on the sign-in page and type it.";
         b3.onclick = function () { call("POST", "/" + encodeURIComponent(u.id) + "/resetcode").then(function (j) { say("Code for " + u.name + ": " + j.code + "  (valid 24 hours). Tell them privately; they press Forgot password on the sign-in page.", true); }, function (e) { say(e.message); }); };
-        ta.appendChild(b1); ta.appendChild(b3); ta.appendChild(b2); tr.appendChild(ta); tb.appendChild(tr);
+        var b4 = el("button", "Sign-ins"); b4.className = "o"; b4.style.marginRight = "6px";
+        b4.onclick = function () { window.__srm.token().then(function (t) { return fetch(window.__srm.C.url + "/auth/v1/admin/logins?user_id=" + encodeURIComponent(u.id), { headers: window.__srm.hdr(t) }); }).then(function (r) { return r.json(); }).then(function (a) {
+          var dev = function (ua) { var d = /iPhone|iPad/.test(ua) ? "iPhone/iPad" : /Android/.test(ua) ? "Android phone" : /Windows/.test(ua) ? "Windows PC" : /Mac OS/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "Unknown device", b = /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : /Firefox\//.test(ua) ? "Firefox" : ""; return d + (b ? " · " + b : ""); };
+          var box = $("lh"); box.textContent = ""; box.appendChild(el("b", "Last sign-ins: " + u.name)); if (!a.length) box.appendChild(el("div", "No sign-ins recorded yet. New sign-ins will appear here."));
+          a.forEach(function (x) { box.appendChild(el("div", new Date(x.at).toLocaleString("en-IN") + "  ·  " + dev(x.ua || "") + (x.place ? "  ·  " + x.place : ""))); }); box.style.display = "block"; box.scrollIntoView({ behavior: "smooth", block: "center" }); }, function (e) { say(e.message); }); };
+        ta.appendChild(b1); ta.appendChild(b3); ta.appendChild(b4); ta.appendChild(b2); tr.appendChild(ta); tb.appendChild(tr);
       });
     }, function (e) { say(e.message === "Only the owner can do this." ? "Only the Owner can open this page." : e.message); });
   }

@@ -36,6 +36,7 @@ async function init(db) {
     db.prepare("CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, user_id TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, ua TEXT, created_at INTEGER NOT NULL)"),
     db.prepare("CREATE INDEX IF NOT EXISTS push_user ON push_subs (user_id)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS logins (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, at INTEGER NOT NULL, ua TEXT, place TEXT)"),
     db.prepare("CREATE TABLE IF NOT EXISTS attempts (email TEXT PRIMARY KEY, n INTEGER NOT NULL, first_ms INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS docs (path TEXT PRIMARY KEY, coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}', updated INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, owner_id TEXT, updated_by TEXT, rev INTEGER NOT NULL DEFAULT 0, server_ms INTEGER NOT NULL DEFAULT 0)"),
     db.prepare("CREATE TABLE IF NOT EXISTS doc_history (hid INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL, coll TEXT NOT NULL, data TEXT NOT NULL, updated INTEGER, deleted INTEGER, by_user TEXT, saved_ms INTEGER NOT NULL)"),
@@ -103,9 +104,14 @@ async function collOk(db, me, c, w) {
 }
 
 /* ---------- logins ---------- */
-async function issue(db, u) {
+async function issue(db, u, req) {
   const now = Math.floor(Date.now() / 1000);
   await db.prepare("UPDATE users SET last_login=? WHERE id=?").bind(Date.now(), u.id).run().catch(() => {});
+  try {                                                                           // sign-in history: time, phone/browser, rough place. Newest 20 kept per person.
+    const cf = (req && req.cf) || {}, place = [cf.city, cf.country].filter(Boolean).join(", ");
+    await db.batch([db.prepare("INSERT INTO logins (user_id,at,ua,place) VALUES (?,?,?,?)").bind(u.id, Date.now(), String((req && req.headers.get("user-agent")) || "").slice(0, 200), place),
+      db.prepare("DELETE FROM logins WHERE user_id=? AND id NOT IN (SELECT id FROM logins WHERE user_id=? ORDER BY id DESC LIMIT 20)").bind(u.id, u.id)]);
+  } catch (e) {}
   const access = await signJwt(db, { sub: u.id, email: u.email, iat: now, exp: now + ACCESS_TTL });
   const refresh = b64u(crypto.getRandomValues(new Uint8Array(32)));
   await db.prepare("INSERT INTO sessions (token_hash,user_id,expires) VALUES (?,?,?)").bind(await sha256(refresh), u.id, now + REFRESH_TTL).run();
@@ -154,7 +160,7 @@ async function auth(db, req, url, path) {
         return err(400, body.user_id ? "Password is not correct. " + (left > 0 ? left + " tr" + (left === 1 ? "y" : "ies") + " left before a 15-minute wait." : "Too many tries: wait 15 minutes or use Forgot password.") : "Invalid login credentials", "invalid_credentials");
       }
       await db.prepare("DELETE FROM attempts WHERE email=?").bind(email).run();
-      return json(await issue(db, u));
+      return json(await issue(db, u, req));
     }
     return err(400, "Unsupported grant");
   }
@@ -167,7 +173,7 @@ async function auth(db, req, url, path) {
     const u = await db.prepare("SELECT id,email,pw,active FROM users WHERE id=?").bind(String(body.user_id || "")).first();
     if (!u || !u.active || u.pw) return err(400, "This name is already set up. Sign in with your password, or ask the owner to reset it.");
     await db.prepare("UPDATE users SET pw=? WHERE id=? AND pw=''").bind(await hashPw(pw), u.id).run();
-    return json(await issue(db, u));
+    return json(await issue(db, u, req));
   }
   if (path === "/auth/v1/notice" && req.method === "GET") return json({ text: (await metaGet(db, "notice")) || "" });
   if (path === "/auth/v1/reset" && req.method === "POST") {      // employee uses the code the owner gave: sets a new password
@@ -181,7 +187,7 @@ async function auth(db, req, url, path) {
       return err(400, "That code is not correct or has expired. Ask the owner for a new one.");
     }
     await db.batch([db.prepare("UPDATE users SET pw=?, pin=NULL WHERE id=?").bind(await hashPw(pw), id), db.prepare("DELETE FROM sessions WHERE user_id=?").bind(id), db.prepare("DELETE FROM meta WHERE k=? OR (k LIKE 'pd:%' AND v=?)").bind(key, id), db.prepare("DELETE FROM attempts WHERE email=?").bind(key)]);
-    return json(await issue(db, u));
+    return json(await issue(db, u, req));
   }
   if (path === "/auth/v1/pin-login" && req.method === "POST") {  // phone PIN (or fingerprint, checked on the phone) with a device key made on that phone
     const id = String(body.user_id || ""), key = "pin:" + id, now = Date.now();
@@ -194,7 +200,7 @@ async function auth(db, req, url, path) {
       return err(400, "PIN login is not set up on this phone any more. Use your password.", "no_pin");
     }
     await db.prepare("DELETE FROM attempts WHERE email=?").bind(key).run();
-    return json(await issue(db, u));
+    return json(await issue(db, u, req));
   }
   if (path === "/auth/v1/recover") return json({});          // no email is sent: the owner resets passwords
   const me = await caller(db, req);
@@ -210,6 +216,11 @@ async function auth(db, req, url, path) {
     const dev = b64u(crypto.getRandomValues(new Uint8Array(24)));
     await db.batch([db.prepare("UPDATE users SET pin=? WHERE id=?").bind(await hashPw(pin), me.id), db.prepare("INSERT INTO meta (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind("pd:" + await sha256(dev), me.id)]);
     return json({ device: dev });
+  }
+  if (path === "/auth/v1/admin/logins" && req.method === "GET") {
+    if (!me.active || me.role !== "owner") return err(403, "Only the owner can do this.");
+    const r = await db.prepare("SELECT at,ua,place FROM logins WHERE user_id=? ORDER BY id DESC LIMIT 10").bind(url.searchParams.get("user_id") || "").all();
+    return json(r.results);
   }
   if (path === "/auth/v1/admin/notice" && req.method === "POST") {
     if (!me.active || me.role !== "owner") return err(403, "Only the owner can do this.");
