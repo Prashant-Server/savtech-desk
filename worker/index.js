@@ -329,6 +329,23 @@ async function backfill(db) {
   await db.prepare("INSERT OR REPLACE INTO meta (k,v) VALUES ('visit_sync_v1','1')").run(); backfilled = true;
 }
 
+async function priceBook(db) {
+  const r = await db.prepare("SELECT data,updated FROM docs WHERE coll='pd_prices' AND deleted=0").all();
+  const g = new Map();
+  for (const row of r.results) {
+    let d; try { d = JSON.parse(row.data); } catch (e) { continue; }
+    const name = String(d.spare || "").trim(); if (!name) continue;
+    const k = name.toLowerCase(), price = Number(d.price), date = String(d.docDate || ""), rank = date + "|" + String(row.updated).padStart(15, "0");
+    let x = g.get(k); if (!x) { x = { name, category: d.category || "", make: d.make || "", fits: d.fits || "", n: 0, lo: Infinity, hi: 0, best: "" }; g.set(k, x); }
+    x.n++; if (d.category && !x.category) x.category = d.category; if (d.make && !x.make) x.make = d.make;
+    if (isFinite(price) && price > 0) {
+      x.lo = Math.min(x.lo, price); x.hi = Math.max(x.hi, price);
+      if (rank > x.best) { x.best = rank; x.price = price; x.gst = Number(d.gst) || 0; x.location = d.location || ""; x.date = date; }
+    }
+  }
+  return g;
+}
+
 async function rest(db, req, url, path) {
   const me = await caller(db, req); if (!me) return err(401, "Not signed in");
   const t = path.slice("/rest/v1/".length);
@@ -406,25 +423,33 @@ async function rest(db, req, url, path) {
   if (t === "spares") {                                // spare names from the Price Desk. Prices are sent to owner / site in-charge / finance only.
     if (req.method !== "GET" || !me.active) return json([]);
     const showPrice = ["owner", "site_incharge", "finance"].includes(me.role);
-    const r = await db.prepare("SELECT data,updated FROM docs WHERE coll='pd_prices' AND deleted=0").all();
-    const g = new Map();
-    for (const row of r.results) {
-      let d; try { d = JSON.parse(row.data); } catch (e) { continue; }
-      const name = String(d.spare || "").trim(); if (!name) continue;
-      const k = name.toLowerCase(), price = Number(d.price), date = String(d.docDate || ""), rank = date + "|" + String(row.updated).padStart(15, "0");
-      let x = g.get(k); if (!x) { x = { name, category: d.category || "", make: d.make || "", fits: d.fits || "", n: 0, lo: Infinity, hi: 0, best: "" }; g.set(k, x); }
-      x.n++; if (d.category && !x.category) x.category = d.category; if (d.make && !x.make) x.make = d.make;
-      if (isFinite(price) && price > 0) {
-        x.lo = Math.min(x.lo, price); x.hi = Math.max(x.hi, price);
-        if (rank > x.best) { x.best = rank; x.price = price; x.gst = Number(d.gst) || 0; x.location = d.location || ""; x.date = date; }
-      }
-    }
+    const g = await priceBook(db);
     const out = [...g.values()].sort((a, b) => a.name.localeCompare(b.name)).map((x) => {
       const o = { name: x.name, category: x.category, make: x.make, fits: x.fits };
       if (showPrice && x.price != null) Object.assign(o, { price: x.price, gst: x.gst, location: x.location, date: x.date, lowest: x.lo, highest: x.hi, records: x.n });
       return o;
     });
     return json(out);
+  }
+  if (t === "rpc/quote_from_report") {                  // office only: start a draft quotation in Field Ops from a service report's required spares
+    if (req.method !== "POST" || !["owner", "site_incharge", "finance"].includes(me.role) || !me.active) return err(403, "Not allowed");
+    const body = await req.json().catch(() => ({})), rid = String(body.report_id || ""); if (!rid) return err(400, "report_id required");
+    const rep = await getDoc(db, "reports/" + rid); if (!rep) return err(404, "Report not found");
+    const qid = "sr_" + rid, existing = await getDoc(db, "fo_quotations/" + qid);
+    if (existing && !existing.deleted) return json({ ok: true, id: qid, existed: true, quotNo: existing.d.quotNo });     // never overwrite a quotation that is already there
+    const book = await priceBook(db), lines = new Map();
+    for (const e of rep.d.eq || []) for (const sp of e.spares || []) {
+      if (!sp || !sp.name || sp.act !== "Required") continue;
+      const k = String(sp.name).trim().toLowerCase(), l = lines.get(k) || { name: String(sp.name).trim(), qty: 0 }; l.qty += Number(sp.qty) || 1; lines.set(k, l);
+    }
+    if (!lines.size) return err(400, "This report has no spares marked Required.");
+    const items = [...lines.values()].map((l, i) => { const pr = book.get(l.name.toLowerCase()), up = pr && pr.price != null ? pr.price : ""; return { id: "i" + Date.now().toString(36) + i, modelNo: "", description: l.name, tankNo: "", qty: l.qty, unit: "Nos", unitPrice: up, amount: up === "" ? 0 : up * l.qty }; });
+    const sub = items.reduce((a, i) => a + Number(i.amount || 0), 0), site = (rep.d.m && rep.d.m.location) || "", now = Date.now(), day = new Date(now).toISOString().slice(0, 10);
+    const q = { id: qid, reportId: "", fromServiceReport: rid, quotNo: "DRAFT-" + day.replace(/-/g, "") + "-" + rid.slice(-4).toUpperCase(), quotDate: day, customer: (await clientOf(db, site)) || "", site,
+      contactPerson: (rep.d.m && rep.d.m.attn) || "", designation: (rep.d.m && rep.d.m.desig) || "", clientPhone: (rep.d.m && rep.d.m.attnMob) || "", clientEmail: (rep.d.m && rep.d.m.attnEmail) || "", clientGstin: "", vendorCode: "", orderNo: "", deliveryTime: "4-6 weeks",
+      paymentTerms: "30 days from invoice date", validity: "30 days from date of issue", otherConditions: "GST @18% extra as applicable.", items, subtotal: sub, gstAmount: sub * 0.18, totalWithGst: sub * 1.18, gst: 18, status: "draft", createdAt: new Date(now).toISOString() };
+    await db.batch(putStmts(db, "fo_quotations/" + qid, JSON.stringify(q), now, false, me.id, now));
+    return json({ ok: true, id: qid, existed: false, quotNo: q.quotNo, priced: items.filter((i) => i.unitPrice !== "").length, total: items.length });
   }
   if (t.startsWith("rpc/")) return none();             // phone-notification registration: not used in this edition
   return err(404, "Not found");

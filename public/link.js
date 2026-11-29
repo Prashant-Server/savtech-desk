@@ -41,7 +41,25 @@
       tr.insertBefore(td, tr.lastElementChild);
     });
   }
+  /* office only: start a draft quotation in Field Ops from a report's required spares (priced from the Price Desk) */
+  var office = false; window.__srm.profile().then(function (p) { office = ["owner", "site_incharge", "finance"].indexOf(p.role) >= 0; poButtons(); });
+  function poButtons() {
+    var body = document.getElementById("poBody"); if (!office || !body) return;
+    Array.prototype.forEach.call(body.rows, function (tr) {
+      var inp = tr.querySelector("[data-poid]"), last = tr.lastElementChild; if (!inp || !last || last.querySelector("[data-qfo]")) return;
+      var b = document.createElement("button"); b.type = "button"; b.className = "btn small"; b.dataset.qfo = "1"; b.textContent = "Draft quote in Field Ops"; b.style.marginTop = "4px";
+      b.onclick = function () {
+        b.disabled = true; window.__srm.rest("POST", "rpc/quote_from_report", { report_id: inp.dataset.poid }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); }).then(function (x) {
+          b.disabled = false;
+          if (!x.ok) { alert((x.j && (x.j.message || x.j.msg)) || "Could not create the quotation."); return; }
+          alert(x.j.existed ? "A quotation for this report already exists in Field Ops (" + x.j.quotNo + "). It was not changed." : "Draft quotation " + x.j.quotNo + " created in Field Ops (" + x.j.priced + " of " + x.j.total + " spares priced from the Price Desk). Open Field Ops, then Quotations, to finish it.");
+        }, function () { b.disabled = false; alert("No connection. Try again."); });
+      };
+      last.appendChild(b);
+    });
+  }
   function watch() {
+    var po = document.getElementById("poBody"); if (po) new MutationObserver(poButtons).observe(po, { childList: true });
     var dl = document.getElementById("spareList"), cb = document.getElementById("catBody");
     if (dl) new MutationObserver(function () { if (!busy) fill(); }).observe(dl, { childList: true });
     if (cb) new MutationObserver(function () { priceColumn(); }).observe(cb, { childList: true });
