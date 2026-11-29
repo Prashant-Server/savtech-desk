@@ -2294,7 +2294,7 @@ function genQ(reportId){
   <div class="mbody">
     <div class="bold mb-8" style="color:var(--accent);font-size:11px;text-transform:uppercase;letter-spacing:.5px">📋 Quotation Details</div>
     <div class="form-grid">
-      <div class="form-group"><label>Quotation No *</label><input id="q-no" value=""></div>
+      <div class="form-group"><label>Quotation No <small style="color:#1b9e4b">(auto)</small></label><input id="q-no" value=""></div>
       <div class="form-group"><label>Date</label><input id="q-date" type="date" value="${today()}"></div>
       <div class="form-group"><label>Order / PO Ref</label><input id="q-order" value="${v?.poId?db.purchaseOrders.find(p=>p.id===v.poId)?.poNo||'':''}"></div>
       <div class="form-group"><label>Delivery Time</label><input id="q-del" value="4-6 weeks" placeholder="4-6 weeks"></div>
@@ -2350,7 +2350,7 @@ function updateQTotal(){const sub=_qItems.reduce((s,i)=>s+Number(i.amount||0),0)
 
 function saveQ(reportId){
   const db=rDB();
-  const no=document.getElementById('q-no').value.trim();if(!no){alert('Quotation No required');return;}
+  let no=document.getElementById('q-no').value.trim();if(!no){no=window.__autofillX.nextNo('q');document.getElementById('q-no').value=no;}
   const sub=_qItems.reduce((s,i)=>s+Number(i.amount||0),0);
   const q={id:uid(),reportId,quotNo:no,quotDate:document.getElementById('q-date').value,
     customer:document.getElementById('q-cust').value,site:document.getElementById('q-site').value.trim(),
@@ -2532,7 +2532,7 @@ function openBlankInv(){
   <div class="mbody">
     <div class="bold mb-8" style="color:var(--accent);font-size:11px;text-transform:uppercase;letter-spacing:.5px">📋 Invoice Details</div>
     <div class="form-grid">
-      <div class="form-group"><label>Invoice Number *</label><input id="inv-no" value=""></div>
+      <div class="form-group"><label>Invoice Number <small style="color:#1b9e4b">(auto)</small></label><input id="inv-no" value=""></div>
       <div class="form-group"><label>Invoice Date</label><input id="inv-date" type="date" value="${today()}"></div>
       <div class="form-group"><label>Due Date</label><input id="inv-due" type="date" value="${new Date(Date.now()+15*864e5).toISOString().slice(0,10)}"></div>
       <div class="form-group"><label>Client Order Number / PO Ref</label><input id="inv-order" value=""></div>
@@ -2581,7 +2581,7 @@ function editInvoice(id){
   <div class="mbody">
     <div class="bold mb-8" style="color:var(--accent);font-size:11px;text-transform:uppercase;letter-spacing:.5px">📋 Invoice Details</div>
     <div class="form-grid">
-      <div class="form-group"><label>Invoice Number *</label><input id="inv-no" value="${esc(inv.invoiceNo)}"></div>
+      <div class="form-group"><label>Invoice Number <small style="color:#1b9e4b">(auto)</small></label><input id="inv-no" value="${esc(inv.invoiceNo)}"></div>
       <div class="form-group"><label>Invoice Date</label><input id="inv-date" type="date" value="${inv.invoiceDate||''}"></div>
       <div class="form-group"><label>Due Date</label><input id="inv-due" type="date" value="${inv.dueDate||''}"></div>
       <div class="form-group"><label>Client Order Number / PO Ref</label><input id="inv-order" value="${esc(inv.orderNo||'')}"></div>
@@ -2619,7 +2619,7 @@ function editInvoice(id){
 
 function updateInvoice(id){
   const db=rDB();const inv=db.invoices.find(x=>x.id===id);if(!inv)return;
-  const no=document.getElementById('inv-no').value.trim();if(!no){alert('Invoice Number required');return;}
+  let no=document.getElementById('inv-no').value.trim();if(!no){no=window.__autofillX.nextNo('i');document.getElementById('inv-no').value=no;}
   const items=(window._invItems||[]).map(it=>{
     const qty=Number(it.qty||0);const rate=Number(it.unitPrice||0);
     const amt=qty*rate;const gstRate=Number(it.gstRate||18);
@@ -2660,7 +2660,7 @@ function genInvoice(quotId){
   <div class="mbody">
     <div class="bold mb-8" style="color:var(--accent);font-size:11px;text-transform:uppercase;letter-spacing:.5px">📋 Invoice Details</div>
     <div class="form-grid">
-      <div class="form-group"><label>Invoice Number *</label><input id="inv-no" value=""></div>
+      <div class="form-group"><label>Invoice Number <small style="color:#1b9e4b">(auto)</small></label><input id="inv-no" value=""></div>
       <div class="form-group"><label>Invoice Date</label><input id="inv-date" type="date" value="${today()}"></div>
       <div class="form-group"><label>Due Date</label><input id="inv-due" type="date" value="${new Date(Date.now()+15*864e5).toISOString().slice(0,10)}"></div>
       <div class="form-group"><label>Client Order Number / PO Ref</label><input id="inv-order" value="${q.orderNo||''}"></div>
@@ -2734,7 +2734,7 @@ function renderInvItems(){
 
 function saveInvoice(quotId){
   const db=rDB();const q=quotId?db.quotations.find(x=>x.id===quotId):null;
-  const no=document.getElementById('inv-no').value.trim();if(!no){alert('Invoice Number required');return;}
+  let no=document.getElementById('inv-no').value.trim();if(!no){no=window.__autofillX.nextNo('i');document.getElementById('inv-no').value=no;}
   const items=(window._invItems||(q?q.items:[])||[]).map(it=>{
     const qty=Number(it.qty||0);const rate=Number(it.unitPrice||0);
     const amt=qty*rate;const gstRate=Number(it.gstRate||18);
@@ -3598,7 +3598,7 @@ function _showChallanForm(prefill,linkedRef){
   <div class="mbody">
     <div class="bold mb-8" style="color:var(--accent);font-size:11px;text-transform:uppercase;letter-spacing:.5px">📋 Challan Details</div>
     <div class="form-grid">
-      <div class="form-group"><label>Challan No *</label><input id="dc-no" value=""></div>
+      <div class="form-group"><label>Challan No <small style="color:#1b9e4b">(auto)</small></label><input id="dc-no" value=""></div>
       <div class="form-group"><label>Date</label><input id="dc-date" type="date" value="${today()}"></div>
       <div class="form-group"><label>Purpose</label><select id="dc-purpose">
         <option>For Sale</option><option>For Job Work</option><option>For Return</option>
@@ -3671,7 +3671,7 @@ function removeDcItem(i){if(_dcItems.length<=1)return;_dcItems.splice(i,1);rende
 
 function saveChallan(){
   const db=rDB();if(!db.challans)db.challans=[];
-  const no=document.getElementById('dc-no').value.trim();if(!no){alert('Challan Number required');return;}
+  let no=document.getElementById('dc-no').value.trim();if(!no){no=window.__autofillX.nextNo('c');document.getElementById('dc-no').value=no;}
   const cust=document.getElementById('dc-cust').value.trim();if(!cust){alert('Customer name required');return;}
   const challan={
     id:uid(),challanNo:no,challanDate:document.getElementById('dc-date').value,
@@ -3759,7 +3759,7 @@ function editChallan(id){
   <div class="mbody">
     <div class="bold mb-8" style="color:var(--accent);font-size:11px;text-transform:uppercase;letter-spacing:.5px">📋 Challan Details</div>
     <div class="form-grid">
-      <div class="form-group"><label>Challan No *</label><input id="dc-no" value="${esc(c.challanNo)}"></div>
+      <div class="form-group"><label>Challan No <small style="color:#1b9e4b">(auto)</small></label><input id="dc-no" value="${esc(c.challanNo)}"></div>
       <div class="form-group"><label>Date</label><input id="dc-date" type="date" value="${c.challanDate||''}"></div>
       <div class="form-group"><label>Purpose</label><select id="dc-purpose">
         ${['For Sale','For Job Work','For Return','For Exhibition / Fairs','For Own Use','For Repairs / Maintenance','Others'].map(o=>`<option ${c.purpose===o?'selected':''}>${o}</option>`).join('')}
@@ -3810,7 +3810,7 @@ function editChallan(id){
 
 function updateChallan(id){
   const db=rDB();const c=db.challans.find(x=>x.id===id);if(!c)return;
-  const no=document.getElementById('dc-no').value.trim();if(!no){alert('Challan Number required');return;}
+  let no=document.getElementById('dc-no').value.trim();if(!no){no=window.__autofillX.nextNo('c');document.getElementById('dc-no').value=no;}
   c.challanNo=no;c.challanDate=document.getElementById('dc-date').value;
   c.purpose=document.getElementById('dc-purpose').value;c.status=document.getElementById('dc-status').value;
   c.refNo=document.getElementById('dc-ref').value.trim();c.vehicleNo=document.getElementById('dc-vehicle').value.trim();
