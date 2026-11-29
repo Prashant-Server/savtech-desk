@@ -479,7 +479,7 @@ function CM(){if(_ov){_ov.remove();_ov=null;}}
 // ===== NAVIGATION =====
 const NAV_PAGES={
   admin:['dashboard','purchase_orders','contracts','visits','reports','quotations','invoices','challans','payments','gst','engineers','settings'],
-  site_incharge:['dashboard','visits','reports','quotations','invoices','challans'],
+  site_incharge:['dashboard','visits','my_visits','checkin','reports','quotations','invoices','challans'],
   engineer:['dashboard','my_visits','checkin','reports'],
   finance:['dashboard','quotations','invoices','payments','gst']
 };
@@ -578,7 +578,7 @@ function _visitStage(v,db){
 function quickAssign(visitId){
   const db=rDB();
   const v=db.visits.find(x=>x.id===visitId);if(!v)return;
-  const engineers=db.users.filter(u=>u.role==='engineer');
+  const engineers=db.users.filter(u=>u.role==='engineer'||u.role==='site_incharge');
   SM(`<div class="mhd"><h3>👤 Assign Engineer</h3><button class="btn btn-s btn-xs" onclick="CM()">✕</button></div>
   <div class="mbody">
     <div class="form-group mb-16"><label class="bold">${v.visitNo} — ${v.customer}</label><div class="txt-fg2" style="font-size:13px">${v.location||''} ${v.visitDate?'· '+fmt(v.visitDate):''}</div></div>
@@ -1134,7 +1134,7 @@ function pgVisits(){
   document.getElementById('content').innerHTML=`<div class="card" style="margin-bottom:10px"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
     ${RG.map(r=>`<button class="btn ${F.range===r[0]?'btn-p':'btn-s'} btn-xs" onclick="vfSet('range','${r[0]}')">${r[1]}</button>`).join('')}
     ${sel('s','status',[['','Any status'],['Scheduled','Scheduled'],['In Progress','In Progress'],['Completed','Completed'],['Cancelled','Cancelled']])}
-    ${sel('e','eng',[['','Any engineer'],['none','Unassigned']].concat(db.users.filter(u=>u.role==='engineer').map(u=>[u.id,u.name])))}
+    ${sel('e','eng',[['','Any engineer'],['none','Unassigned']].concat(db.users.filter(u=>u.role==='engineer'||u.role==='site_incharge').map(u=>[u.id,u.name])))}
     ${sel('c','cust',[['','Any customer']].concat(custs.map(c=>[c,c])))}
     <input placeholder="Search site or visit no." value="${(F.q||'').replace(/"/g,'&quot;')}" oninput="vfSet('q',this.value)" style="padding:6px 10px;border-radius:8px;border:1px solid #c9d1e8;min-width:170px">
     <button class="btn btn-s btn-xs" onclick="vfClear()">Clear</button><span id="vcount" class="txt-fg2" style="font-size:12px"></span></div>
@@ -1169,7 +1169,7 @@ function vSummary(){
 }
 function openAddVisit(id,poId){
   const db=rDB();const v=id?db.visits.find(x=>x.id===id):null;
-  const engineers=db.users.filter(u=>u.role==='engineer');
+  const engineers=db.users.filter(u=>u.role==='engineer'||u.role==='site_incharge');
   const pos=db.purchaseOrders;
   const hpclCon=getHPCLContract();
   const hpclDepotOpts=hpclCon?hpclCon.depots.map(d=>`<option value="${d.line}" ${v?.depotLine===d.line?'selected':''}>${d.name} (${d.state}) — ${d.perVisitQty} Nos</option>`).join(''):'';

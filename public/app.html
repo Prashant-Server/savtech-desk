@@ -42,7 +42,7 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
   var MENU = [
     { head: "", items: [it("home", "Home", ALL, { mod: "home", src: "home.html" }), it("pipeline", "Job pipeline", OFF, F("dashboard"))] },
     { head: "Visits & tasks", items: [
-      it("visits", "Visits", OFF, F("visits")), it("myvisits", "My visits", ENG, F("my_visits")), it("checkin", "Check-in", ENG, F("checkin")),
+      it("visits", "Visits", OFF, F("visits")), it("myvisits", "My visits", ENG.concat("site_incharge"), F("my_visits")), it("checkin", "Check-in", ENG.concat("site_incharge"), F("checkin")),
       it("tasks", "Tasks & reminders", ALL, R("visits")), it("planner", "Weekly planner", ALL, R("planner")), it("complaints", "Complaints", ALL, R("complaints"))] },
     { head: "Reports", items: [
       it("newreport", "New service report", ALL, R("report")), it("saved", "Saved reports", ALL, R("library")),
