@@ -72,7 +72,15 @@
   var base = [];
   fetch("sites.json").then(function (r) { return r.ok ? r.json() : []; }).then(function (a) { base = a || []; fillList(); }).catch(function () {});
   function allSites() { var seen = {}, out = []; sites.concat(base).forEach(function (s) { var k = norm(s.location); if (k && !seen[k]) { seen[k] = 1; out.push(s); } }); return out; }
+  function fillPick() {
+    var sel = document.getElementById("pdPick"), cs = document.getElementById("v-cust"), inp = document.getElementById("v-loc"); if (!sel || !inp) return;
+    var want = cs ? cs.value : "", cur = inp.value;
+    sel.innerHTML = "";
+    var o0 = document.createElement("option"); o0.value = ""; o0.textContent = "— Choose " + (want || "") + " location (" + allSites().filter(function (s) { return !want || !s.client || s.client === want; }).length + ") —"; sel.appendChild(o0);
+    allSites().filter(function (s) { return !want || !s.client || s.client === want; }).sort(function (a, b) { return String(a.location).localeCompare(String(b.location)); }).forEach(function (s) { var o = document.createElement("option"); o.value = s.location; o.textContent = s.location; if (norm(s.location) === norm(cur)) o.selected = true; sel.appendChild(o); });
+  }
   function fillList() {
+    fillPick();
     var dl = document.getElementById("pdSites"); if (!dl) { dl = document.createElement("datalist"); dl.id = "pdSites"; document.body.appendChild(dl); }
     var cs = document.getElementById("v-cust") || document.getElementById("q-cust"), want = cs ? cs.value : "";
     dl.innerHTML = allSites().filter(function (s) { return !want || !s.client || s.client === want; }).map(function (s) { return '<option value="' + String(s.location).replace(/"/g, "&quot;") + '">' + String(s.client || "").replace(/</g, "") + "</option>"; }).join("");
@@ -82,7 +90,13 @@
     ["v-loc", "q-site"].forEach(function (id) {
       var el = document.getElementById(id); if (!el || el.dataset.pd) return; el.dataset.pd = "1"; el.setAttribute("list", "pdSites");
       var cs0 = document.getElementById(id === "q-site" ? "q-cust" : "v-cust"); if (cs0 && !cs0.dataset.pd) { cs0.dataset.pd = "1"; cs0.addEventListener("change", fillList); }
-      el.placeholder = "Pick or type a location (" + allSites().length + " known)"; fillList();
+      el.placeholder = "or type a new location";
+      if (id === "v-loc" && !document.getElementById("pdPick")) {
+        var sel = document.createElement("select"); sel.id = "pdPick"; sel.style.cssText = "width:100%;margin-bottom:6px";
+        sel.onchange = function () { if (!sel.value) return; el.value = sel.value; el.dispatchEvent(new Event("change")); };
+        el.parentNode.insertBefore(sel, el);
+      }
+      fillList();
       el.addEventListener("change", function () {
         var s = siteFor(el.value); if (!s) return;
         var set = function (i, v) { var e = document.getElementById(i); if (e && v && !String(e.value || "").trim()) e.value = v; };
