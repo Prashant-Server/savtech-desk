@@ -4,17 +4,17 @@
 <title>Savtech Desk: Home</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#eef1f8;font:14px system-ui,-apple-system,Segoe UI,sans-serif;color:#18203a}
-.w{max-width:1100px;margin:0 auto;padding:16px}h1{font-size:22px;margin:4px 0 2px}p.s{margin:0 0 14px;color:#5a6280}
+.w{max-width:1150px;margin:0 auto;padding:18px}.hero{background:linear-gradient(120deg,#1b3680,#2a56b8 60%,#d62d2d);color:#fff;border-radius:16px;padding:20px 22px;margin-bottom:16px;box-shadow:0 6px 20px rgba(31,58,138,.25);display:flex;align-items:center;gap:16px;flex-wrap:wrap}.hero img{height:44px;background:#fff;border-radius:10px;padding:6px 12px}.hero h1{font-size:24px;margin:0}.hero p.s{margin:2px 0 0;color:rgba(255,255,255,.85)}
 .k{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px}
-.k a{background:#fff;border-radius:12px;box-shadow:0 2px 12px rgba(31,58,138,.1);padding:14px;text-decoration:none;color:inherit;cursor:pointer;display:block}
-.k b{display:block;font-size:28px;color:#1f3a8a}.k span{font-size:12.5px;color:#5a6280}.k .bad b{color:#b3261e}
-.c{background:#fff;border-radius:12px;box-shadow:0 2px 12px rgba(31,58,138,.1);padding:14px;margin-bottom:14px}
-h3{margin:0 0 8px;font-size:15px}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 6px;border-bottom:1px solid #e3e7f2;font-size:13.5px}th{font-size:12px;color:#5a6280}
+.k a{background:#fff;border-radius:14px;border-left:5px solid #2a56b8;box-shadow:0 2px 12px rgba(31,58,138,.1);padding:14px 16px;transition:transform .12s,box-shadow .12s;text-decoration:none;color:inherit;cursor:pointer;display:block}
+.k a:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(31,58,138,.2)}.k a.bad{border-left-color:#d62d2d}.k b{display:block;font-size:30px;color:#1f3a8a}.k span{font-size:12.5px;color:#5a6280}.k .bad b{color:#b3261e}
+.c{background:#fff;border-radius:14px;box-shadow:0 2px 12px rgba(31,58,138,.1);padding:14px;margin-bottom:14px}
+h3{margin:0 0 10px;font-size:16px;color:#1f3a8a;padding-left:10px;border-left:4px solid #d62d2d}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 6px;border-bottom:1px solid #e3e7f2;font-size:13.5px}th{font-size:12px;color:#5a6280;background:#f4f6fc}tbody tr:hover{background:#f8f9fe}
 .tag{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11.5px;background:#e6eaf6;color:#1f3a8a}.tag.fo{background:#fde9d3;color:#8a4b00}.tag.late{background:#fbe0de;color:#b3261e}
 .go{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}.go button{padding:9px 14px;border:0;border-radius:8px;background:#1f3a8a;color:#fff;font-weight:600;cursor:pointer}.go button.o{background:#e6eaf6;color:#1f3a8a}
 .dim{color:#5a6280}
 </style></head><body><div class="w">
-<h1 id="hi">Home</h1><p class="s" id="sub">Everything in one place. Numbers update by themselves.</p>
+<div class="hero"><img src="logo.png" alt="Savtech" onerror="this.style.display='none'"><div><h1 id="hi">Home</h1><p class="s" id="sub">Everything in one place. Numbers update by themselves.</p></div></div>
 <div class="go" id="go"></div>
 <div class="k" id="k"></div>
 <div class="c"><h3 id="vh">Visits</h3><table><thead><tr><th>Date</th><th>Site</th><th>Type</th><th>Engineer</th><th>Status</th><th>From</th></tr></thead><tbody id="vb"></tbody></table><p class="dim" id="ve"></p></div>
