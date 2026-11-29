@@ -18,16 +18,20 @@ body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:150px;backg
 </style></head><body>
 <div class="card">
   <img src="logo.png" alt="Savtech" style="display:block;margin:0 auto 8px;max-width:180px;max-height:70px" onerror="this.style.display='none'"><h1>Savtech Desk</h1><p class="sub" id="sub">Field Ops · Service Reports · Spares Prices<br>Sign in with your own login</p>
+  <div id="nt" hidden style="background:#fff7e0;border:1px solid #f0c75e;border-radius:8px;padding:9px 12px;margin-bottom:12px;font-size:14px;color:#5b4300"></div>
   <form id="f" autocomplete="on">
     <div id="fs" hidden><label for="sel">Your name</label><select id="sel" style="width:100%;padding:11px;border:1px solid #c9d1e8;border-radius:8px;font-size:16px"></select></div>
     <div id="fn" hidden><label for="nm">Your name</label><input id="nm" type="text" autocomplete="name"></div>
     <div id="fe"><label for="em">Email</label><input id="em" type="email" autocomplete="username" required inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
     <div id="fp"><label for="pw" id="pwl">Password</label><input id="pw" type="password" autocomplete="current-password" required minlength="6" autocapitalize="off" autocorrect="off" spellcheck="false"><label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-top:6px;color:#5a6280;font-weight:400"><input type="checkbox" onchange="document.getElementById('pw').type=this.checked?'text':'password'" style="width:auto;margin:0"> Show password</label></div>
+    <div id="fpin" hidden><label for="pin">Your PIN</label><input id="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"></div>
+    <div id="fcode" hidden><label for="code">Code from the owner (6 digits)</label><input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></div>
     <div id="fp2" hidden><label for="pw2">Repeat the new password</label><input id="pw2" type="password" autocomplete="new-password" minlength="8"></div>
     <label id="rm" style="display:flex;gap:8px;align-items:center;font-size:14px;margin:4px 0 10px;color:#3b4668;font-weight:400"><input type="checkbox" id="keep" checked style="width:auto;margin:0"> Keep me signed in on this phone (90 days)</label>
     <button class="p" id="go" type="submit">Sign in</button>
   </form>
-  <a class="l" id="forgot">Forgot password?</a>
+  <button type="button" id="bio" hidden style="margin-top:12px;width:100%;padding:12px;border-radius:10px;border:2px solid #d62d2d;background:#fff;color:#d62d2d;font-weight:700;font-size:15px">🔓 Sign in with fingerprint / face</button>
+  <div><a class="l" id="usepw" hidden>Use my password instead</a> <a class="l" id="forgot">Forgot password?</a></div>
   <button type="button" id="inst" hidden style="margin-top:12px;width:100%;padding:11px;border-radius:10px;border:2px solid #1f3a8a;background:#fff;color:#1f3a8a;font-weight:700;font-size:15px">📲 Install Savtech Desk on this phone</button>
   <div id="iosh" hidden style="margin-top:10px;font-size:13px;color:#5a6280">On iPhone: tap the Share button, then <b>Add to Home Screen</b>.</div>
   <div id="net" style="margin-top:12px;font-size:13px;color:#5a6280;text-align:center"></div>
@@ -111,12 +115,71 @@ body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:150px;backg
       }, netFail); return;
     }
     api("/auth/v1/token?grant_type=password", "POST", pick ? { user_id: pick.id, password: $("pw").value } : { email: $("em").value.trim(), password: $("pw").value }).then(function (x) {
-      if (!x.ok || !x.j.access_token) { say(x.status === 400 || x.status === 401 ? pick ? "Password is not correct. Ask the owner to reset it." : "Email or password is not correct." : "Could not sign in (" + x.status + "). Try again."); $("go").disabled = false; return; }
+      if (!x.ok || !x.j.access_token) { say(x.status === 400 || x.status === 401 || x.status === 429 ? pick ? ((x.j && x.j.msg) || "Password is not correct.") + " You can also press Forgot password." : "Email or password is not correct." : "Could not sign in (" + x.status + "). Try again."); $("go").disabled = false; return; }
       var j = x.j; j.expires_at = j.expires_at || Math.floor(Date.now() / 1000) + (j.expires_in || 3600);
       keepFlag(); try { localStorage.setItem(SK, JSON.stringify({ access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at, user: { id: j.user.id, email: j.user.email } })); } catch (e) { say("This browser is blocking storage, so sign-in cannot be kept. Turn off private mode."); $("go").disabled = false; return; }
       location.replace("app.html");
     }, netFail);
   });
+
+  /* ---- extra sign-in helpers: notice, last user, PIN, fingerprint, reset code, caps lock ---- */
+  var DEV = null; try { DEV = JSON.parse(localStorage.getItem("srm-dev") || "null"); } catch (e) {}
+  var usePw = false, codeMode = false;
+  fetch(C.url + "/auth/v1/notice", { headers: { apikey: C.anonKey } }).then(function (r) { return r.ok ? r.json() : {}; }).then(function (j) { if (j && j.text) { $("nt").textContent = "📢 " + j.text; $("nt").hidden = false; } }).catch(function () {});
+  var kb = function (e) { try { var on = e.getModifierState && e.getModifierState("CapsLock"); if (on) say("Caps Lock is on. Passwords are case-sensitive."); else if ($("msg").textContent.indexOf("Caps Lock") === 0) say(""); } catch (x) {} };
+  $("pw").addEventListener("keyup", kb); $("pin").addEventListener("keyup", kb);
+  function ui() {
+    var devOk = !!(pick && !pick.pending && DEV && DEV.uid === pick.id), pinUI = devOk && !usePw && !codeMode;
+    $("fpin").hidden = !pinUI; $("pin").required = pinUI;
+    $("fp").hidden = pinUI; $("pw").required = !pinUI;
+    $("fcode").hidden = !codeMode; $("code").required = codeMode;
+    if (codeMode) { $("fp").hidden = false; $("pw").required = true; $("fp2").hidden = false; $("pw2").required = true; $("pwl").textContent = "New password (at least 6 characters)"; $("pw").autocomplete = "new-password"; $("go").textContent = "Set new password & sign in"; $("rm").hidden = false; }
+    $("usepw").hidden = !(pinUI || (devOk && codeMode)); $("usepw").textContent = codeMode ? "Back" : "Use my password instead";
+    $("bio").hidden = !(devOk && !codeMode && !usePw && localStorage.getItem("srm-lock-" + pick.id));
+    if (pinUI) $("go").textContent = "Sign in with PIN";
+    $("forgot").hidden = codeMode;
+  }
+  var _ap = applyPick; applyPick = function () { _ap(); ui(); try { if (pick) localStorage.setItem("srm-lastuid", pick.id); } catch (e) {} setTimeout(function () { try { (pick && DEV && DEV.uid === pick.id && !usePw ? $("pin") : $("pw")).focus(); } catch (e) {} }, 50); };
+  $("usepw").onclick = function () { if (codeMode) { codeMode = false; $("pwl").textContent = "Password"; $("fp2").hidden = true; $("pw2").required = false; $("go").textContent = "Sign in"; say(""); } usePw = true; ui(); if (!pick || !DEV || DEV.uid !== pick.id) { usePw = false; } $("pw").focus(); };
+  function done(x, id) {
+    if (!x.ok || !x.j.access_token) { say((x.j && (x.j.msg || x.j.message)) || "Could not sign in.", false); $("go").disabled = false; return; }
+    try { localStorage.setItem("srm-lastuid", id); } catch (e) {} saveAndGo(x.j);
+  }
+  $("bio").onclick = function () {
+    var id = pick.id, raw = localStorage.getItem("srm-lock-" + id); if (!raw) return;
+    var s2 = raw.replace(/-/g, "+").replace(/_/g, "/"), cid = Uint8Array.from(atob(s2 + "===".slice((s2.length + 3) % 4)), function (c) { return c.charCodeAt(0); });
+    navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ id: cid, type: "public-key" }], userVerification: "required", timeout: 60000 } }).then(function () {
+      api("/auth/v1/pin-login", "POST", { user_id: id, device: DEV.token, bio: 1 }).then(function (x) { done(x, id); }, netFail);
+    }, function () { say("Fingerprint was not accepted. Use your PIN or password."); });
+  };
+  /* forgot password: the owner gives a one-time code */
+  $("forgot").addEventListener("click", function (ev) {
+    ev.stopImmediatePropagation();
+    if (!pick || pick.pending) { say("Select your name first, then press Forgot password. Ask the owner for a 6-digit code (Manage logins, then Reset code)."); return; }
+    codeMode = true; usePw = false; say("Ask the owner for your 6-digit code, then choose a new password.", true); ui(); $("code").focus();
+  }, true);
+  /* submit paths for PIN and code (capture phase so they run before the older handler) */
+  $("f").addEventListener("submit", function (ev) {
+    var devOk = !!(pick && !pick.pending && DEV && DEV.uid === pick.id);
+    if (codeMode) {
+      ev.preventDefault(); ev.stopImmediatePropagation(); say("");
+      if ($("pw").value !== $("pw2").value) { say("The two passwords are not the same."); return; }
+      $("go").disabled = true; keepFlag();
+      api("/auth/v1/reset", "POST", { user_id: pick.id, code: $("code").value, password: $("pw").value }).then(function (x) { done(x, pick.id); }, netFail); return;
+    }
+    if (devOk && !usePw) {
+      ev.preventDefault(); ev.stopImmediatePropagation(); say(""); $("go").disabled = true;
+      api("/auth/v1/pin-login", "POST", { user_id: pick.id, device: DEV.token, pin: $("pin").value }).then(function (x) {
+        if (!x.ok && x.j && x.j.code === "no_pin") { try { localStorage.removeItem("srm-dev"); } catch (e) {} DEV = null; ui(); }
+        done(x, pick.id);
+      }, netFail);
+    }
+  }, true);
+  /* remember the last person who signed in on this phone */
+  fetch(C.url + "/auth/v1/people", { headers: { apikey: C.anonKey } }).then(function (r) { return r.ok ? r.json() : []; }).then(function (a) {
+    var last = ""; try { last = localStorage.getItem("srm-lastuid") || ""; } catch (e) {}
+    setTimeout(function () { var s = $("sel"); if (last && s && !s.hidden && a.some(function (p) { return p.id === last; })) { s.value = last; if (s.onchange) s.onchange(); } }, 300);
+  }).catch(function () {});
   $("forgot").addEventListener("click", function () {
     var em = $("em").value.trim(); if (!em) { say("Type your email above first, then press this again."); return; }
     say("Ask the owner to reset your password: Manage logins, then Reset password.");

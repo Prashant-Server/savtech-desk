@@ -43,7 +43,7 @@ async function init(db) {
     db.prepare("CREATE INDEX IF NOT EXISTS docs_coll_updated ON docs (coll, updated)"),
     db.prepare("CREATE INDEX IF NOT EXISTS docs_server ON docs (server_ms)"),
     db.prepare("CREATE INDEX IF NOT EXISTS docs_rev ON docs (rev)"),
-  ]).then(() => db.prepare("ALTER TABLE users ADD COLUMN last_login INTEGER").run().catch(() => {})).catch((e) => { ready = null; throw e; });
+  ]).then(() => db.prepare("ALTER TABLE users ADD COLUMN last_login INTEGER").run().catch(() => {})).then(() => db.prepare("ALTER TABLE users ADD COLUMN pin TEXT").run().catch(() => {})).catch((e) => { ready = null; throw e; });
   return ready;
 }
 
@@ -150,7 +150,8 @@ async function auth(db, req, url, path) {
       const ok = u ? await checkPw(String(body.password || ""), u.pw) : (await hashPw("x"), false);
       if (!ok || !u.active) {
         await db.prepare("INSERT INTO attempts (email,n,first_ms) VALUES (?,1,?) ON CONFLICT(email) DO UPDATE SET n = CASE WHEN ?-first_ms > 900000 THEN 1 ELSE n+1 END, first_ms = CASE WHEN ?-first_ms > 900000 THEN ? ELSE first_ms END").bind(email, now, now, now, now).run();
-        return err(400, "Invalid login credentials", "invalid_credentials");
+        const left = Math.max(0, 8 - ((a && now - a.first_ms < 900000 ? a.n : 0) + 1));
+        return err(400, body.user_id ? "Password is not correct. " + (left > 0 ? left + " tr" + (left === 1 ? "y" : "ies") + " left before a 15-minute wait." : "Too many tries: wait 15 minutes or use Forgot password.") : "Invalid login credentials", "invalid_credentials");
       }
       await db.prepare("DELETE FROM attempts WHERE email=?").bind(email).run();
       return json(await issue(db, u));
@@ -168,6 +169,33 @@ async function auth(db, req, url, path) {
     await db.prepare("UPDATE users SET pw=? WHERE id=? AND pw=''").bind(await hashPw(pw), u.id).run();
     return json(await issue(db, u));
   }
+  if (path === "/auth/v1/notice" && req.method === "GET") return json({ text: (await metaGet(db, "notice")) || "" });
+  if (path === "/auth/v1/reset" && req.method === "POST") {      // employee uses the code the owner gave: sets a new password
+    const id = String(body.user_id || ""), pw = String(body.password || ""), key = "rc:" + id, now = Date.now();
+    if (pw.length < 6) return err(400, "Choose a password of at least 6 characters.");
+    const a = await db.prepare("SELECT n,first_ms FROM attempts WHERE email=?").bind(key).first();
+    if (a && now - a.first_ms < 900000 && a.n >= 5) return err(429, "Too many wrong codes. Ask the owner for a new code.");
+    const raw = await metaGet(db, key), [h, exp] = String(raw || "|0").split("|"), u = await db.prepare("SELECT id,email,active FROM users WHERE id=?").bind(id).first();
+    if (!u || !u.active || !h || Number(exp) < now || h !== await sha256(String(body.code || "").trim())) {
+      await db.prepare("INSERT INTO attempts (email,n,first_ms) VALUES (?,1,?) ON CONFLICT(email) DO UPDATE SET n = CASE WHEN ?-first_ms > 900000 THEN 1 ELSE n+1 END, first_ms = CASE WHEN ?-first_ms > 900000 THEN ? ELSE first_ms END").bind(key, now, now, now, now).run();
+      return err(400, "That code is not correct or has expired. Ask the owner for a new one.");
+    }
+    await db.batch([db.prepare("UPDATE users SET pw=?, pin=NULL WHERE id=?").bind(await hashPw(pw), id), db.prepare("DELETE FROM sessions WHERE user_id=?").bind(id), db.prepare("DELETE FROM meta WHERE k=? OR (k LIKE 'pd:%' AND v=?)").bind(key, id), db.prepare("DELETE FROM attempts WHERE email=?").bind(key)]);
+    return json(await issue(db, u));
+  }
+  if (path === "/auth/v1/pin-login" && req.method === "POST") {  // phone PIN (or fingerprint, checked on the phone) with a device key made on that phone
+    const id = String(body.user_id || ""), key = "pin:" + id, now = Date.now();
+    const a = await db.prepare("SELECT n,first_ms FROM attempts WHERE email=?").bind(key).first();
+    if (a && now - a.first_ms < 900000 && a.n >= 5) return err(429, "Too many wrong PINs. Use your password, or wait 15 minutes.");
+    const own = await metaGet(db, "pd:" + await sha256(String(body.device || ""))), u = await db.prepare("SELECT id,email,active,pin FROM users WHERE id=?").bind(id).first();
+    const okDev = !!u && u.active && own === id && !!u.pin, okPin = okDev && (body.bio ? true : await checkPw(String(body.pin || ""), u.pin));
+    if (!okPin) {
+      if (okDev && !body.bio) { await db.prepare("INSERT INTO attempts (email,n,first_ms) VALUES (?,1,?) ON CONFLICT(email) DO UPDATE SET n = CASE WHEN ?-first_ms > 900000 THEN 1 ELSE n+1 END, first_ms = CASE WHEN ?-first_ms > 900000 THEN ? ELSE first_ms END").bind(key, now, now, now, now).run(); return err(400, "PIN is not correct."); }
+      return err(400, "PIN login is not set up on this phone any more. Use your password.", "no_pin");
+    }
+    await db.prepare("DELETE FROM attempts WHERE email=?").bind(key).run();
+    return json(await issue(db, u));
+  }
   if (path === "/auth/v1/recover") return json({});          // no email is sent: the owner resets passwords
   const me = await caller(db, req);
   if (path === "/auth/v1/logout") {
@@ -175,6 +203,18 @@ async function auth(db, req, url, path) {
     return none();
   }
   if (!me) return err(401, "Not signed in");
+  if (path === "/auth/v1/pin" && (req.method === "POST" || req.method === "DELETE")) {   // set or remove this person's phone PIN
+    if (!me.active) return err(403, "Not active.");
+    if (req.method === "DELETE") { await db.batch([db.prepare("UPDATE users SET pin=NULL WHERE id=?").bind(me.id), db.prepare("DELETE FROM meta WHERE k LIKE 'pd:%' AND v=?").bind(me.id)]); return none(); }
+    const pin = String(body.pin || ""); if (!/^\d{4,6}$/.test(pin)) return err(400, "The PIN must be 4 to 6 digits.");
+    const dev = b64u(crypto.getRandomValues(new Uint8Array(24)));
+    await db.batch([db.prepare("UPDATE users SET pin=? WHERE id=?").bind(await hashPw(pin), me.id), db.prepare("INSERT INTO meta (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind("pd:" + await sha256(dev), me.id)]);
+    return json({ device: dev });
+  }
+  if (path === "/auth/v1/admin/notice" && req.method === "POST") {
+    if (!me.active || me.role !== "owner") return err(403, "Only the owner can do this.");
+    await metaSet(db, "notice", String(body.text || "").slice(0, 300)); return none();
+  }
   if (path === "/auth/v1/user" && req.method === "PUT") {        // change own password
     const pw = String(body.password || ""); if (pw.length < 8) return err(400, "Password must be at least 8 characters.");
     await db.batch([db.prepare("UPDATE users SET pw=? WHERE id=?").bind(await hashPw(pw), me.id), db.prepare("DELETE FROM sessions WHERE user_id=?").bind(me.id)]);
@@ -242,7 +282,12 @@ async function auth(db, req, url, path) {
       catch (e) { return err(409, "That email already has a login."); }
       return json({ ok: true }, 201);
     }
-    const id = decodeURIComponent(path.slice("/auth/v1/admin/users/".length));
+    let id = decodeURIComponent(path.slice("/auth/v1/admin/users/".length));
+    if (id.endsWith("/resetcode") && req.method === "POST") {      // one-time code, valid 24 hours, that the person types on the login page
+      id = id.slice(0, -10); const t = await db.prepare("SELECT id FROM users WHERE id=?").bind(id).first(); if (!t) return err(404, "Not found");
+      const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+      await metaSet(db, "rc:" + id, (await sha256(code)) + "|" + (Date.now() + 864e5)); return json({ code });
+    }
     if (req.method === "PATCH") {
       const sets = [], vals = [];
       if (typeof body.name === "string") { sets.push("name=?"); vals.push(body.name.trim().slice(0, 80)); }
@@ -251,7 +296,7 @@ async function auth(db, req, url, path) {
       if (body.password !== undefined) { if (String(body.password).length < 8) return err(400, "Password must be at least 8 characters."); sets.push("pw=?"); vals.push(await hashPw(String(body.password))); }
       if (!sets.length) return err(400, "Nothing to change");
       const st = [db.prepare("UPDATE users SET " + sets.join(",") + " WHERE id=?").bind(...vals, id)];
-      if (body.password !== undefined || body.active === false) st.push(db.prepare("DELETE FROM sessions WHERE user_id=?").bind(id));
+      if (body.password !== undefined || body.active === false) { st.push(db.prepare("DELETE FROM sessions WHERE user_id=?").bind(id)); st.push(db.prepare("DELETE FROM meta WHERE k LIKE 'pd:%' AND v=?").bind(id)); st.push(db.prepare("UPDATE users SET pin=NULL WHERE id=?").bind(id)); }
       await db.batch(st); return none();
     }
     return err(404, "Not found");

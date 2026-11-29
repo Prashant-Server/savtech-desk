@@ -195,6 +195,23 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
         .then(function (c) { localStorage.setItem(KEY, b64(c.rawId)); sessionStorage.setItem("srm-unlocked", "1"); lab(); alert("Unlock is on. The app will ask for your fingerprint, face or screen lock each time you open it."); }, function () { alert("Could not turn on unlock. Your phone needs a screen lock or fingerprint set up."); });
     }; side.appendChild(t);
   })();
+  /* phone PIN: sign in with 4-6 digits on this phone instead of the full password */
+  (function () {
+    var host = document.getElementById("srmBarHost"); if (!host) return; var u = window.__srm.session().user;
+    var b = document.createElement("button"); b.type = "button"; b.style.cssText = "margin-top:6px;width:100%;border:1px solid #c9d1e8;background:#fff;border-radius:8px;padding:7px;font-size:13px;cursor:pointer;color:#1f3a8a";
+    function dev() { try { var d = JSON.parse(localStorage.getItem("srm-dev") || "null"); return d && d.uid === u.id ? d : null; } catch (e) { return null; } }
+    function lab() { b.textContent = dev() ? "🔢 Phone PIN: On (tap to turn off)" : "🔢 Set a phone PIN"; } lab();
+    function call(m, body) { return window.__srm.token().then(function (t) { return fetch(window.__srm.C.url + "/auth/v1/pin", { method: m, headers: window.__srm.hdr(t), body: body ? JSON.stringify(body) : undefined }); }); }
+    b.onclick = function () {
+      if (dev()) { call("DELETE").then(function () { localStorage.removeItem("srm-dev"); lab(); alert("PIN login is off for this phone."); }); return; }
+      var p = prompt("Choose a PIN of 4 to 6 digits. You will use it instead of the password on this phone."); if (p === null) return;
+      if (!/^\d{4,6}$/.test(p)) { alert("The PIN must be 4 to 6 digits."); return; }
+      if (prompt("Type the PIN again to confirm.") !== p) { alert("The two PINs were not the same."); return; }
+      call("POST", { pin: p }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.message || "Could not set the PIN."); return j; }); })
+        .then(function (j) { localStorage.setItem("srm-dev", JSON.stringify({ uid: u.id, token: j.device })); lab(); alert("PIN is set. Next time, pick your name on the sign-in page and type the PIN."); }, function (e) { alert(e.message); });
+    };
+    host.appendChild(b);
+  })();
   /* offline pill: shows when there is no signal or saves are waiting to upload */
   (function () {
     var p = document.createElement("div"); p.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:9998;background:#1f2a4d;color:#fff;border-radius:20px;padding:8px 14px;font:600 13px system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.3);display:none"; document.body.appendChild(p);
