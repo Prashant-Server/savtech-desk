@@ -330,6 +330,48 @@ async function syncVisits(db, coll, id, data, deleted, uid, now) {
   }
   return { handled: false, stmts };
 }
+
+/* ---------- one report: every Service Report also appears as a Field Ops report, linked to its visit ----------
+   Field Ops' job pipeline (report pending -> quotation -> invoice -> payment) and its quotation maker read Field Ops reports;
+   this keeps them fed from the single Service Report. The Service Report stays the master. */
+const dayDiff = (a, b) => { const x = Date.parse(a), y = Date.parse(b); return isNaN(x) || isNaN(y) ? 9999 : Math.abs(x - y) / 864e5; };
+async function syncReport(db, id, data, deleted, uid, now) {
+  const stmts = []; if (id.startsWith("sr_")) return stmts;
+  let r; try { r = JSON.parse(data); } catch (e) { return stmts; }
+  const m = r.m || {}, twinPath = "fo_reports/sr_" + id, ex = await getDoc(db, twinPath);
+  if (deleted) { if (ex) stmts.push(...putStmts(db, twinPath, JSON.stringify(ex.d), now + 1, true, uid, now + 1)); return stmts; }
+  if (!norm(m.location) || r.example) return stmts;
+  let visitId = ex && ex.d.visitId || "", visit = null;
+  if (!visitId) {                                                                   // find the visit this report is for: same site, nearest date within a week
+    let best = 8;
+    for (const x of (await db.prepare("SELECT id,data FROM docs WHERE coll='fo_visits' AND deleted=0").all()).results) {
+      let v; try { v = JSON.parse(x.data); } catch (e) { continue; }
+      if (v.status === "Cancelled" || norm(v.location) !== norm(m.location)) continue;
+      const d = dayDiff(v.visitDate, m.date); if (d < best) { best = d; visitId = x.id; visit = v; }
+    }
+  }
+  const req = new Map(), equipment = (r.eq || []).map((e, i) => {
+    const sp = (e.spares || []).filter((x) => x && x.name), need = sp.filter((x) => x.act === "Required"), used = sp.filter((x) => x.act !== "Required");
+    for (const x of need) { const k = norm(x.name), l = req.get(k) || { name: String(x.name).trim(), qty: 0 }; l.qty += Number(x.qty) || 1; req.set(k, l); }
+    const lst = (a) => a.map((x) => ({ name: x.name, qty: Number(x.qty) || 1 })), str = (a) => a.map((x) => x.name + ((Number(x.qty) || 1) > 1 ? " (×" + x.qty + ")" : "")).join(", ");
+    return { id: e.id, srNo: i + 1, tankNo: e.tank || "", productLine: e.line || "", actuatorType: e.kind || "", actuatorMake: e.make || "", modelNo: e.model || "", serialNo: e.serial || "",
+      findings: [e.problem, e.action].filter((x) => x && String(x).trim()).join(" | "), health: e.health && e.health !== "Auto" ? e.health : (e.status || "Good"),
+      consumedSparesList: lst(used), recommendedSparesList: lst(need), consumedSpares: str(used), recommendedSpares: str(need) };
+  });
+  const twin = { id: "sr_" + id, visitId, reportNo: m.repno || "SR-" + id.slice(-6).toUpperCase(), rdate: m.date || "", rtype: m.type || "", fromServiceReport: id, gp: {},
+    site: { location: m.location, visitType: m.jobType || m.contract || "", officerName: m.attn || "", officerMob: m.attnMob || "", conversionEmail: m.attnEmail || "", contractNo: m.refNo || "", requiredSpares: [...req.values()] },
+    equipment, createdAt: (ex && ex.d.createdAt) || new Date(now).toISOString(), updatedAt: new Date(now).toISOString() };
+  stmts.push(...putStmts(db, twinPath, JSON.stringify(twin), now + 1, false, uid, now + 1));
+  if (visitId) {                                                                    // a finished report closes an open visit (as Field Ops' own report form does)
+    const vd = visit ? { d: visit } : await getDoc(db, "fo_visits/" + visitId);
+    if (vd && (vd.d.status === "In Progress" || vd.d.status === "Scheduled")) {
+      const nv = { ...vd.d, status: "Completed" }, sy = await syncVisits(db, "fo_visits", visitId, JSON.stringify(nv), false, uid, now + 2);
+      stmts.push(...putStmts(db, "fo_visits/" + visitId, JSON.stringify(nv), now + 2, false, uid, now + 2), ...sy.stmts);
+    }
+  }
+  return stmts;
+}
+
 /* first run only: give every visit that already exists a twin */
 let backfilled = false;
 async function backfill(db) {
@@ -493,6 +535,7 @@ async function rest(db, req, url, path) {
         const sy = (coll === "fo_visits" || coll === "visits") ? await syncVisits(db, coll, id, data, !!r.deleted, me.id, now) : { handled: false, stmts: [] };
         if (!sy.handled) st.push(...putStmts(db, path, data, upd, !!r.deleted, me.id, now));
         st.push(...sy.stmts);
+        if (coll === "reports") st.push(...(await syncReport(db, id, data, !!r.deleted, me.id, now)));
       }
       if (st.length) await db.batch(st);
       return none(201);
@@ -509,6 +552,7 @@ async function rest(db, req, url, path) {
         let twin = ""; if (row.coll === "fo_visits") twin = id.startsWith("rp_") ? "visits/" + id.slice(3) : "visits/fo_" + id; else twin = id.startsWith("fo_") ? "fo_visits/" + id.slice(3) : "fo_visits/rp_" + id;
         const t2 = await getDoc(db, twin); if (t2) st.push(...putStmts(db, twin, JSON.stringify(t2.d), now, del, me.id, now + 1));
       }
+      if (row.coll === "reports") st.push(...(await syncReport(db, id, cur.data, del, me.id, now)));
       await db.batch(st);
       return none();
     }
