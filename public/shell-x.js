@@ -21,7 +21,7 @@
     D.fo_quotations.forEach(function (q) { add((q.quotNo || "Quotation") + " · " + (q.customer || ""), "Quotation · " + (q.site || ""), function () { go("quotes", "fieldops", "viewQ", q.id); }); });
     D.fo_invoices.forEach(function (i) { add((i.invoiceNo || "Invoice") + " · " + (i.customer || ""), "Invoice · " + (i.site || ""), function () { go("invoices", "fieldops", "viewInv", i.id); }); });
     D.fo_purchaseOrders.forEach(function (p) { add((p.poNo || "Order") + " · " + (p.customer || ""), "Purchase order", function () { go("pos", "fieldops", "viewPO", p.id); }); });
-    base.forEach(function (s) { add(s.location, "Site · " + (s.client || ""), function () { go("visits", "fieldops", "openAddVisit"); setTimeout(function () { try { var w = S.made.fieldops.contentWindow; w.document.getElementById("v-cust").value = s.client; w.onVCustChange && w.onVCustChange(); w.document.getElementById("v-loc").value = s.location; } catch (e) {} }, 1800); }); }); }
+    base.forEach(function (s) { add(s.location, "Site · " + (s.client || ""), function () { go("visits"); }); }); }
   var D = { fo_visits: [], reports: [], fo_quotations: [], fo_invoices: [], fo_purchaseOrders: [] };
   fetch("sites.json").then(function (r) { return r.ok ? r.json() : []; }).then(function (a) { base = a; rebuild(); }).catch(function () {});
   Object.keys(D).forEach(function (c) { window.__srm.DB.collection(c).onSnapshot(function (s) { D[c] = s.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }); rebuild(); }, function () {}); });
@@ -35,7 +35,6 @@
   window.__srm.profile().then(function (p) {
     var role = p.role, off = role !== "engineer", fin = role === "owner" || role === "finance", acts = [];
     if (role === "engineer") acts.push(["📍 Check in at site", function () { go("checkin"); }]);
-    if (off) acts.push(["📅 New visit", function () { go("visits", "fieldops", "openAddVisit"); }]);
     acts.push(["📝 New service report", function () { go("newreport"); }]);
     if (fin) acts.push(["💬 New quotation", function () { go("quotes", "fieldops", "openBlankQ"); }]);
     var f = el("div"); f.id = "fab"; var b = el("button", "+"), m = el("div"); m.id = "fabm"; b.setAttribute("aria-label", "Quick add");
@@ -56,7 +55,7 @@
   /* ---- help tips (English and Hindi) ---- */
   var H = {
     home: ["Your day at a glance. Start with the red 'Needs your attention' list.", "आज की पूरी तस्वीर। सबसे पहले लाल 'ध्यान चाहिए' सूची देखें।"],
-    visits: ["All site visits. Tap + New visit, pick the customer, then the location, and assign an engineer. The engineer gets an alert.", "सभी साइट विज़िट। + New visit दबाएँ, कस्टमर और लोकेशन चुनें, इंजीनियर असाइन करें। इंजीनियर को अलर्ट जाएगा।"],
+    visits: ["All site visits. Tap + New Visit (the only place to add one), pick the customer, then the location, and assign an engineer. The engineer gets an alert.", "सभी साइट विज़िट। + New visit दबाएँ, कस्टमर और लोकेशन चुनें, इंजीनियर असाइन करें। इंजीनियर को अलर्ट जाएगा।"],
     myvisits: ["Your assigned visits. Open one and tap Create Report when the work is done.", "आपको दी गई विज़िट। काम पूरा होने पर विज़िट खोलकर Create Report दबाएँ।"],
     checkin: ["Tap Check in when you reach the site. Your location is saved with the visit.", "साइट पर पहुँचकर Check in दबाएँ। आपकी लोकेशन विज़िट के साथ सेव होगी।"],
     newreport: ["Fill the report step by step (01 to 06). Save often. Add valves, spares needed and photos, then sign.", "रिपोर्ट स्टेप-दर-स्टेप भरें (01 से 06)। बार-बार सेव करें। वाल्व, स्पेयर और फोटो जोड़कर साइन करें।"],

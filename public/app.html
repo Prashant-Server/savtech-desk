@@ -125,6 +125,25 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
       else if (n > 80) clearInterval(t);
     }, 250);
   };
+  /* the one way to start a visit: Visits > + New Visit (other pages call this with a site to pre-fill it) */
+  window.newVisit = function (x) {
+    x = x || {}; location.hash = "#visits"; open("visits");
+    fetch("sites.json").then(function (r) { return r.json(); }).catch(function () { return []; }).then(function (all) {
+      var k = String(x.site || "").trim().toLowerCase(), so = all.filter(function (s) { return s.location.trim().toLowerCase() === k; })[0], n = 0;
+      var t = setInterval(function () {
+        n++; var f = made.fieldops, w = f && f.contentWindow;
+        if (w && f.__loaded && typeof w.openAddVisit === "function") {
+          clearInterval(t);
+          try {
+            w.openAddVisit(); var d = w.document;
+            if (so) { d.getElementById("v-cust").value = so.client; w.onVCustChange && w.onVCustChange(); d.getElementById("v-loc").value = so.location; }
+            if (x.date && d.getElementById("v-date")) d.getElementById("v-date").value = x.date;
+            if (x.note && d.getElementById("v-tnotes")) d.getElementById("v-tnotes").value = x.note;
+          } catch (e) {}
+        } else if (n > 80) clearInterval(t);
+      }, 250);
+    });
+  };
   window.viewReport = function (id, mode) {
     location.hash = "#newreport"; open("newreport");
     var n = 0, t = setInterval(function () {

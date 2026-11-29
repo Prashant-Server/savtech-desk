@@ -989,7 +989,7 @@ function viewPO(id){
     ${relVisits.length?`<div class="tbl-wrap"><table><tr><th>Visit #</th><th>Date</th><th>Engineer</th><th>Status</th></tr>
     ${relVisits.map(v=>{const eng=db.users.find(u=>u.id===v.engineerId);return`<tr><td>${v.visitNo}</td><td>${fmt(v.visitDate)}</td><td>${eng?eng.name:'-'}</td><td>${v.status}</td></tr>`;}).join('')}</table></div>`:'<p class="txt-fg2">No visits yet</p>'}
   </div>
-  <div class="mfoot"><button class="btn btn-s" onclick="CM()">Close</button><button class="btn btn-p" onclick="CM();openAddVisitFromPO('${id}')">+ Add Visit</button></div>`,'wide');
+  <div class="mfoot"><button class="btn btn-s" onclick="CM()">Close</button></div>`,'wide');
 }
 
 // ===== CONTRACTS =====
