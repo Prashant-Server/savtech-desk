@@ -201,6 +201,18 @@ const filt = (url, k) => { const v = url.searchParams.get(k); const i = v ? v.in
 const ORDER = { path: "path", id: "id", updated: "updated", rev: "rev", server_at: "server_ms", coll: "coll" };
 const outDoc = (r) => ({ path: r.path, id: r.id, data: r.data, updated: r.updated, rev: r.rev, server_at: new Date(r.server_ms).toISOString(), deleted: !!r.deleted });
 
+
+/* Field Ops visits are mirrored into the Service Reports "Visits & tasks" list, so each engineer sees all their visits in one place. */
+const VSTATUS = { Completed: "Done", Cancelled: "Cancelled" };
+async function mirrorVisit(db, id, data, deleted, now, uid) {
+  let v = {}; try { v = JSON.parse(data); } catch (e) {}
+  let who = ""; if (v.engineerId) { const u = await db.prepare("SELECT name FROM users WHERE id=?").bind(v.engineerId).first(); who = u ? u.name : ""; }
+  const m = { id: "fo_" + id, site: v.location || v.customer || "", date: v.visitDate || "", purpose: v.contractType || "Field Ops visit", who,
+    note: ["Field Ops " + (v.visitNo || ""), v.customer, v.notes].filter((x) => x && String(x).trim()).join(" · "), status: VSTATUS[v.status] || "Planned", added: new Date(now).toISOString().slice(0, 10), fo: true, updated: now };
+  return db.prepare("INSERT INTO docs (path,coll,id,data,updated,deleted,owner_id,updated_by,rev,server_ms) VALUES (?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(rev),0)+1 FROM docs),?) ON CONFLICT(path) DO UPDATE SET data=excluded.data, updated=excluded.updated, deleted=excluded.deleted, updated_by=excluded.updated_by, rev=excluded.rev, server_ms=excluded.server_ms")
+    .bind("visits/fo_" + id, "visits", "fo_" + id, JSON.stringify(m), now, deleted ? 1 : 0, uid, uid, now);
+}
+
 async function rest(db, req, url, path) {
   const me = await caller(db, req); if (!me) return err(401, "Not signed in");
   const t = path.slice("/rest/v1/".length);
@@ -231,6 +243,7 @@ async function rest(db, req, url, path) {
         const now = Date.now();
         st.push(db.prepare("INSERT INTO docs (path,coll,id,data,updated,deleted,owner_id,updated_by,rev,server_ms) VALUES (?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(rev),0)+1 FROM docs),?) ON CONFLICT(path) DO UPDATE SET data=excluded.data, updated=excluded.updated, deleted=excluded.deleted, updated_by=excluded.updated_by, rev=excluded.rev, server_ms=excluded.server_ms")
           .bind(path, coll, id, data, Math.round(Number(r.updated)) || now, r.deleted ? 1 : 0, me.id, me.id, now));
+        if (coll === "fo_visits") st.push(await mirrorVisit(db, id, data, !!r.deleted, now + 1, me.id));
       }
       if (st.length) await db.batch(st);
       return none(201);
@@ -242,6 +255,7 @@ async function rest(db, req, url, path) {
       if (!(await collOk(db, me, row.coll, true))) return err(403, "Not allowed");
       const now = Date.now();
       await db.prepare("UPDATE docs SET deleted=?, updated=?, updated_by=?, rev=(SELECT COALESCE(MAX(rev),0)+1 FROM docs), server_ms=? WHERE path=?").bind(body.deleted ? 1 : 0, Math.round(Number(body.updated)) || now, me.id, now, p.val).run();
+      if (row.coll === "fo_visits") { const cur = await db.prepare("SELECT id,data,deleted FROM docs WHERE path=?").bind(p.val).first(); if (cur) await (await mirrorVisit(db, cur.id, cur.data, !!cur.deleted, now + 1, me.id)).run(); }
       return none();
     }
     return err(405, "Method not allowed");
