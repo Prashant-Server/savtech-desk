@@ -135,6 +135,7 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
         window.__srm.rest("POST", "docs", { path: "loc/" + uid, data: { name: p.name || "", lat: pt.lat, lng: pt.lng, acc: Math.round(g.coords.accuracy || 0), at: pt.at, trail: trail }, updated: Date.now() }).catch(function () {});
       }, function () {}, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
     }
+    window.__pingLoc = ping;
     function go() { ping(); setInterval(ping, 600000); document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") ping(); }); }
     function ask() {
       var d = document.createElement("div"); d.style.cssText = "position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;background:#1f3a8a;color:#fff;border-radius:12px;padding:12px 14px;box-shadow:0 6px 20px rgba(0,0,0,.35);font-size:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap";

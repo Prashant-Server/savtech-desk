@@ -1304,6 +1304,7 @@ function doCheckin(vid){
     v.checkIn={date:today(),time:new Date().toTimeString().slice(0,5),lat,lng,note};
     v.status='In Progress';
     sDB(db);
+    try{parent.__pingLoc&&parent.__pingLoc();}catch(e){}
     if(gpsEl)gpsEl.innerHTML=`<strong class="txt-good">✅ Checked in!</strong><div class="gps-coords">${lat?`📍 ${lat.toFixed(5)}, ${lng.toFixed(5)}`:'Location not available'}</div>`;
     setTimeout(()=>navTo(CU.role==='engineer'?'my_visits':'visits'),1000);
   };
