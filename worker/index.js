@@ -268,6 +268,29 @@ async function rest(db, req, url, path) {
     }
     return err(405, "Method not allowed");
   }
+  if (t === "spares") {                                // spare names from the Price Desk. Prices are sent to owner / site in-charge / finance only.
+    if (req.method !== "GET" || !me.active) return json([]);
+    const showPrice = ["owner", "site_incharge", "finance"].includes(me.role);
+    const r = await db.prepare("SELECT data,updated FROM docs WHERE coll='pd_prices' AND deleted=0").all();
+    const g = new Map();
+    for (const row of r.results) {
+      let d; try { d = JSON.parse(row.data); } catch (e) { continue; }
+      const name = String(d.spare || "").trim(); if (!name) continue;
+      const k = name.toLowerCase(), price = Number(d.price), date = String(d.docDate || ""), rank = date + "|" + String(row.updated).padStart(15, "0");
+      let x = g.get(k); if (!x) { x = { name, category: d.category || "", make: d.make || "", fits: d.fits || "", n: 0, lo: Infinity, hi: 0, best: "" }; g.set(k, x); }
+      x.n++; if (d.category && !x.category) x.category = d.category; if (d.make && !x.make) x.make = d.make;
+      if (isFinite(price) && price > 0) {
+        x.lo = Math.min(x.lo, price); x.hi = Math.max(x.hi, price);
+        if (rank > x.best) { x.best = rank; x.price = price; x.gst = Number(d.gst) || 0; x.location = d.location || ""; x.date = date; }
+      }
+    }
+    const out = [...g.values()].sort((a, b) => a.name.localeCompare(b.name)).map((x) => {
+      const o = { name: x.name, category: x.category, make: x.make, fits: x.fits };
+      if (showPrice && x.price != null) Object.assign(o, { price: x.price, gst: x.gst, location: x.location, date: x.date, lowest: x.lo, highest: x.hi, records: x.n });
+      return o;
+    });
+    return json(out);
+  }
   if (t.startsWith("rpc/")) return none();             // phone-notification registration: not used in this edition
   return err(404, "Not found");
 }
