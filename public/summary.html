@@ -16,6 +16,8 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 10px
 <h1 id="ttl">Monthly summary</h1>
 <div class="bar"><label>Month <input type="month" id="mo"></label><button id="pr" type="button">Print / save as PDF</button></div>
 <div class="k" id="k"></div>
+<div class="c"><h3>One-page report for a customer</h3><p style="margin:0 0 10px;color:#5a6280">Visits done and spares used in the month above, for one customer. Opens a clean page: print it or save as PDF and send it.</p>
+<div class="bar" style="margin:0"><select id="cu" style="padding:8px 10px;border-radius:8px;border:1px solid #c9d1e8"></select><button id="cr" type="button">Make customer report</button><button id="cw" type="button" style="background:#1b9e4b">Copy WhatsApp text</button></div></div>
 <div class="c"><h3>Reports by engineer</h3><table><thead><tr><th>Engineer</th><th>Reports</th></tr></thead><tbody id="eb"></tbody></table></div>
 <div class="c"><h3>Reports by customer</h3><table><thead><tr><th>Customer</th><th>Reports</th></tr></thead><tbody id="cb"></tbody></table></div>
 </div>
@@ -46,9 +48,42 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 10px
     var e = {}, c = {}; reps.forEach(function (r) { ((r.team || []).map(function (t) { return t.name; }).filter(Boolean).slice(0, 1).concat((r.team || []).length ? [] : ["(no engineer)"])).forEach(function (n) { e[n] = (e[n] || 0) + 1; }); var cl = r.m.clientName || r.m.client || ""; c[cl] = (c[cl] || 0) + 1; });
     rows("eb", e); rows("cb", c);
   }
+
+  /* ---- one-page customer report for the month ---- */
+  function esc(x) { return String(x == null ? "" : x).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function custKeys() { var k = {}; (DBc.fo_visits || []).forEach(function (v) { if (v.customer) k[String(v.customer).toLowerCase()] = String(v.customer); }); (DBc.reports || []).forEach(function (r) { if (r && r.m && !r.example && r.m.client) k[String(r.m.client).toLowerCase()] = k[String(r.m.client).toLowerCase()] || (r.m.clientName ? String(r.m.client).toUpperCase() : String(r.m.client).toUpperCase()); }); return k; }
+  function fillCust() { var s = $("cu"), cur = s.value, k = custKeys(); s.innerHTML = ""; Object.keys(k).sort().forEach(function (key) { var o = document.createElement("option"); o.value = key; o.textContent = k[key]; s.appendChild(o); }); if (cur) s.value = cur; }
+  function custData() {
+    var m = $("mo").value, key = $("cu").value; if (!key) return null;
+    var reps = (DBc.reports || []).filter(function (r) { return r && r.m && !r.example && inM(r.m.date, m) && String(r.m.client || "").toLowerCase() === key; }).sort(function (a, b) { return String(a.m.date).localeCompare(String(b.m.date)); });
+    var vs = (DBc.fo_visits || []).filter(function (v) { return inM(v.visitDate, m) && v.status !== "Cancelled" && String(v.customer || "").toLowerCase() === key; });
+    var tw = {}; (DBc.fo_reports || []).forEach(function (t) { if (t.fromServiceReport) tw[t.fromServiceReport] = t.reportNo; });
+    var tot = {}, rows = reps.map(function (r) {
+      var used = []; (r.eq || []).forEach(function (e) { (e.spares || []).forEach(function (sp) { if (sp && sp.name && sp.act !== "Required") { var q = Number(sp.qty) || 1; used.push(sp.name + (q > 1 ? " ×" + q : "")); tot[sp.name] = (tot[sp.name] || 0) + q; } }); });
+      return { date: r.m.date, site: r.m.location, rep: r.m.repno || tw[r.id] || "", eng: (r.team || []).map(function (t) { return t.name; }).filter(Boolean).join(", "), job: r.m.jobType || r.m.contract || r.m.type || "", valves: (r.eq || []).length, used: used.join(", ") };
+    });
+    return { m: m, name: $("cu").selectedOptions[0].textContent, rows: rows, tot: tot, visits: vs.length, done: vs.filter(function (v) { return v.status === "Completed"; }).length };
+  }
+  function fd(s) { var p = String(s || "").split("-"); return p.length === 3 ? p[2] + "/" + p[1] + "/" + p[0] : s || ""; }
+  $("cr").onclick = function () {
+    var D = custData(); if (!D) return; var mn = new Date(D.m + "-01").toLocaleString("en-IN", { month: "long", year: "numeric" });
+    var h = '<!doctype html><meta charset="utf-8"><title>' + esc(D.name) + " service report " + mn + '</title><style>body{font:13px system-ui,Arial,sans-serif;color:#18203a;margin:24px}h1{font-size:20px;margin:8px 0 2px;color:#1f3a8a}table{width:100%;border-collapse:collapse;margin:10px 0}th,td{text-align:left;padding:6px 8px;border:1px solid #cfd5e6;vertical-align:top}th{background:#eef1f8;font-size:12px}.k{display:flex;gap:18px;margin:8px 0}.k div{border-left:4px solid #d62d2d;padding-left:10px}.k b{font-size:20px;display:block}@page{size:A4;margin:14mm}.f{margin-top:18px;color:#5a6280;font-size:11px}</style>';
+    h += '<img src="' + location.origin + '/logo.png" style="max-height:56px"><h1>Service report: ' + esc(D.name) + '</h1><div>' + esc(mn) + '</div>';
+    h += '<div class="k"><div><b>' + D.done + '</b>Visits completed</div><div><b>' + D.rows.length + '</b>Service reports</div><div><b>' + Object.keys(D.tot).reduce(function (s, k) { return s + D.tot[k]; }, 0) + '</b>Spares used</div></div>';
+    h += D.rows.length ? "<table><tr><th>Date</th><th>Site</th><th>Report</th><th>Engineer</th><th>Job</th><th>Valves</th><th>Spares used</th></tr>" + D.rows.map(function (r) { return "<tr><td>" + esc(fd(r.date)) + "</td><td>" + esc(r.site) + "</td><td>" + esc(r.rep) + "</td><td>" + esc(r.eng) + "</td><td>" + esc(r.job) + "</td><td>" + r.valves + "</td><td>" + esc(r.used || "None") + "</td></tr>"; }).join("") + "</table>" : "<p>No service reports for this month.</p>";
+    var tk = Object.keys(D.tot).sort(); if (tk.length) h += "<b>Spares used in the month</b><table><tr><th>Spare</th><th>Quantity</th></tr>" + tk.map(function (k) { return "<tr><td>" + esc(k) + "</td><td>" + D.tot[k] + "</td></tr>"; }).join("") + "</table>";
+    h += '<div class="f">Savtech Solutions · 190-MCF, Fakir Chand, Agwanpur, Faridabad 121013 · savtechsolutions@gmail.com</div><script>window.onload=function(){setTimeout(function(){window.print()},500)}<\/script>';
+    var w = window.open("", "_blank"); if (!w) { alert("Allow pop-ups for this site, then press the button again."); return; } w.document.write(h); w.document.close();
+  };
+  $("cw").onclick = function () {
+    var D = custData(); if (!D) return; var mn = new Date(D.m + "-01").toLocaleString("en-IN", { month: "long", year: "numeric" });
+    var t = "Savtech service summary: " + D.name + ", " + mn + "\nVisits completed: " + D.done + "\nService reports: " + D.rows.length + "\n" + D.rows.map(function (r) { return "• " + fd(r.date) + " " + r.site + (r.used ? " (spares: " + r.used + ")" : ""); }).join("\n");
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { alert("Copied. Paste it in WhatsApp."); }, function () { prompt("Copy this text:", t); });
+  };
+  $("mo").addEventListener("change", fillCust);
   $("mo").onchange = draw; $("pr").onclick = function () { window.print(); };
   window.__srm.profile().then(function (p) { role = p.role; money = role === "owner" || role === "finance"; return window.claude.use("db"); }).then(function (db) {
-    ["fo_visits", "reports"].concat(money ? ["fo_quotations", "fo_invoices", "fo_payments"] : []).forEach(function (c) { db.collection(c).onSnapshot(function (s) { DBc[c] = s.docs.map(function (d) { return d.data(); }); draw(); }); });
+    ["fo_visits", "reports", "fo_reports"].concat(money ? ["fo_quotations", "fo_invoices", "fo_payments"] : []).forEach(function (c) { db.collection(c).onSnapshot(function (s) { DBc[c] = s.docs.map(function (d) { return d.data(); }); draw(); fillCust(); }); });
   });
 })();
 </script></body></html>

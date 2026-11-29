@@ -1085,14 +1085,30 @@ function saveContract(id){
 const LOGO_URI=(()=>{try{return document.querySelector('img[src^="data:image/png"]')?.src||'';}catch(e){return '';}})();
 
 // ===== VISITS =====
-function pgVisits(){
-  const db=rDB();
-  const canAdd=CU.role==='admin'||CU.role==='site_incharge';
-  if(canAdd)document.getElementById('tbar-actions').innerHTML=`<button class="btn btn-p" onclick="openAddVisit()">+ New Visit</button>`;
-  const visits=db.visits.slice().reverse();
+let _VF=null;
+function vfKey(){return 'srm-vf-'+(CU&&CU.id||'');}
+function vfLoad(){if(_VF)return _VF;try{_VF=JSON.parse(localStorage.getItem(vfKey())||'null');}catch(e){}_VF=Object.assign({range:'all',status:'',eng:'',cust:'',q:''},_VF||{});return _VF;}
+function vfSet(k,val){const F=vfLoad();F[k]=val;try{localStorage.setItem(vfKey(),JSON.stringify(F));}catch(e){}if(k==='q')vfRows();else pgVisits();}
+function vfClear(){_VF=null;try{localStorage.removeItem(vfKey());}catch(e){}pgVisits();}
+function vfRange(r){
+  const d=new Date(),iso=x=>x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0'),t=iso(d);
+  if(r==='today')return[t,t];
+  if(r==='week'){const m=new Date(d);m.setDate(d.getDate()-((d.getDay()+6)%7));const e=new Date(m);e.setDate(m.getDate()+6);return[iso(m),iso(e)];}
+  if(r==='month')return[t.slice(0,8)+'01',t.slice(0,8)+'31'];
+  return null;
+}
+function vfRows(){
+  const db=rDB(),F=vfLoad(),canAdd=CU.role==='admin'||CU.role==='site_incharge',rg=vfRange(F.range),q=(F.q||'').trim().toLowerCase(),t=today();
+  let visits=db.visits.slice().reverse().filter(v=>{
+    if(rg&&!(v.visitDate>=rg[0]&&v.visitDate<=rg[1]))return false;
+    if(F.range==='overdue'&&!(v.status==='Scheduled'&&v.visitDate&&v.visitDate<t))return false;
+    if(F.status&&v.status!==F.status)return false;
+    if(F.eng==='none'?!!v.engineerId:(F.eng&&v.engineerId!==F.eng))return false;
+    if(F.cust&&v.customer!==F.cust)return false;
+    if(q&&!((v.visitNo||'')+' '+(v.location||'')+' '+(v.customer||'')).toLowerCase().includes(q))return false;
+    return true;});
   const rows=visits.length?visits.map(v=>{
     const eng=db.users.find(u=>u.id===v.engineerId);
-    const ci=db.visits.find&&v.checkIn;
     return`<tr>
       <td class="bold">${v.visitNo}</td><td>${v.customer}</td><td>${v.location||'-'}</td>
       <td>${eng?eng.name:'<span class="txt-warn">Unassigned</span>'}</td>
@@ -1104,10 +1120,27 @@ function pgVisits(){
         ${canAdd?`<button class="btn btn-s btn-xs" onclick="openEditVisit('${v.id}')">Edit</button>`:''}
       </td>
     </tr>`;
-  }).join(''):`<tr><td colspan="8" class="text-center txt-fg2" style="padding:32px">No visits yet</td></tr>`;
-  document.getElementById('content').innerHTML=`<div class="card" style="padding:0"><div class="tbl-wrap"><table>
-    <tr><th>Visit #</th><th>Customer</th><th>Location</th><th>Engineer</th><th>Date</th><th>Travel</th><th>Status</th><th>Actions</th></tr>
-    ${rows}</table></div></div>`;
+  }).join(''):`<tr><td colspan="8" class="text-center txt-fg2" style="padding:32px">${db.visits.length?'No visits match these filters.':'No visits yet'}</td></tr>`;
+  const el=document.getElementById('vtbl');if(el)el.innerHTML=`<tr><th>Visit #</th><th>Customer</th><th>Location</th><th>Engineer</th><th>Date</th><th>Travel</th><th>Status</th><th>Actions</th></tr>${rows}`;
+  const c=document.getElementById('vcount');if(c)c.textContent=visits.length+' of '+db.visits.length+' visits';
+}
+function pgVisits(){
+  const db=rDB(),F=vfLoad();
+  const canAdd=CU.role==='admin'||CU.role==='site_incharge';
+  if(canAdd)document.getElementById('tbar-actions').innerHTML=`<button class="btn btn-p" onclick="openAddVisit()">+ New Visit</button>`;
+  const RG=[['all','All'],['today','Today'],['week','This week'],['month','This month'],['overdue','Overdue']];
+  const sel=(id,key,opts)=>`<select onchange="vfSet('${key}',this.value)" style="padding:6px 8px;border-radius:8px;border:1px solid var(--bd,#c9d1e8)">${opts.map(o=>`<option value="${o[0]}" ${F[key]===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select>`;
+  const custs=[...new Set(db.visits.map(v=>v.customer).filter(Boolean))].sort();
+  document.getElementById('content').innerHTML=`<div class="card" style="margin-bottom:10px"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+    ${RG.map(r=>`<button class="btn ${F.range===r[0]?'btn-p':'btn-s'} btn-xs" onclick="vfSet('range','${r[0]}')">${r[1]}</button>`).join('')}
+    ${sel('s','status',[['','Any status'],['Scheduled','Scheduled'],['In Progress','In Progress'],['Completed','Completed'],['Cancelled','Cancelled']])}
+    ${sel('e','eng',[['','Any engineer'],['none','Unassigned']].concat(db.users.filter(u=>u.role==='engineer').map(u=>[u.id,u.name])))}
+    ${sel('c','cust',[['','Any customer']].concat(custs.map(c=>[c,c])))}
+    <input placeholder="Search site or visit no." value="${(F.q||'').replace(/"/g,'&quot;')}" oninput="vfSet('q',this.value)" style="padding:6px 10px;border-radius:8px;border:1px solid #c9d1e8;min-width:170px">
+    <button class="btn btn-s btn-xs" onclick="vfClear()">Clear</button><span id="vcount" class="txt-fg2" style="font-size:12px"></span></div>
+    <div class="txt-fg2" style="font-size:12px;margin-top:6px">This page remembers your filters for next time.</div></div>
+    <div class="card" style="padding:0"><div class="tbl-wrap"><table id="vtbl"></table></div></div>`;
+  vfRows();
 }
 
 function onVCustChange(){
@@ -1221,6 +1254,11 @@ function saveVisit(id){
     contractId,depotLine:depotLineVal2,perVisitQty
   };
   if(!v.visitNo){alert('Visit Number required');return;}
+  if(v.location&&v.visitDate&&v.status!=='Cancelled'){
+    const same=db.visits.filter(x=>x.id!==v.id&&x.status!=='Cancelled'&&x.visitDate===v.visitDate&&String(x.location||'').trim().toLowerCase()===v.location.trim().toLowerCase());
+    if(same.length){const x=same[0],en=db.users.find(u=>u.id===x.engineerId);
+      if(!confirm('A visit to '+v.location+' is already planned on '+fmt(v.visitDate)+' ('+(x.visitNo||'visit')+(en?', '+en.name:', not assigned')+').\n\nSave this one as well?'))return;}
+  }
   if(_vFile){v.travelFile=_vFile;v.travelFileName=_vFileName;}
   else if(id){const ex=db.visits.find(x=>x.id===id);if(ex?.travelFile){v.travelFile=ex.travelFile;v.travelFileName=ex.travelFileName;}}
   if(id){const i=db.visits.findIndex(x=>x.id===id);if(i>=0)db.visits[i]=v;}else db.visits.push(v);
