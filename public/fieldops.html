@@ -4,7 +4,7 @@
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f3a8a">
 <link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
 <script src="config.js"></script>
-<script src="core.js"></script><script src="link-fo.js"></script>
+<script src="core.js"></script><script src="link-fo.js"></script><script src="qrcode.js"></script><script src="docs-x.js"></script>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=Inter:wght@300;400;500;600&display=swap">
@@ -3012,6 +3012,10 @@ function pgSettings(){
       <div class="form-group"><label>Bank Name</label><input id="s-bank" value="${s.bankName||''}"></div>
       <div class="form-group"><label>Account Number</label><input id="s-bacc" value="${s.bankAcc||''}"></div>
       <div class="form-group"><label>IFSC Code</label><input id="s-ifsc" value="${s.bankIFSC||''}"></div>
+      <div class="form-group"><label>Account holder name</label><input id="s-bholder" value="${s.bankAccName||''}" placeholder="as in the bank"></div>
+      <div class="form-group"><label>UPI ID (for the Scan-to-pay QR on invoices)</label><input id="s-upi" value="${s.upi||''}" placeholder="name@bank"></div>
+      <div class="form-group"><label>Website</label><input id="s-web" value="${s.website||''}" placeholder="www.savtech.in"></div>
+      <div class="form-group"><label>Signatory name on documents</label><input id="s-sign" value="${s.signatory||''}" placeholder="Authorised Signatory"></div>
     </div>
     <div class="sep"></div>
     <div class="flex gap-8">
@@ -3035,7 +3039,8 @@ function saveSettings(){
     address:document.getElementById('s-addr').value.trim(),phone:document.getElementById('s-ph').value.trim(),
     email:document.getElementById('s-em').value.trim(),gstin:document.getElementById('s-gstin').value.trim(),
     pan:document.getElementById('s-pan').value.trim(),bankName:document.getElementById('s-bank').value.trim(),
-    bankAcc:document.getElementById('s-bacc').value.trim(),bankIFSC:document.getElementById('s-ifsc').value.trim()};
+    bankAcc:document.getElementById('s-bacc').value.trim(),bankIFSC:document.getElementById('s-ifsc').value.trim(),
+    bankAccName:document.getElementById('s-bholder').value.trim(),upi:document.getElementById('s-upi').value.trim(),website:document.getElementById('s-web').value.trim(),signatory:document.getElementById('s-sign').value.trim()};
   sDB(db);document.getElementById('s-msg').innerHTML='<span class="txt-good">✅ Saved!</span>';
   setTimeout(()=>{const el=document.getElementById('s-msg');if(el)el.innerHTML='';},2000);
 }
