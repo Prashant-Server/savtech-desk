@@ -142,10 +142,10 @@ async function auth(db, req, url, path) {
       return json({ access_token: await signJwt(db, { sub: u.id, email: u.email, iat: now, exp: now + ACCESS_TTL }), token_type: "bearer", expires_in: ACCESS_TTL, expires_at: now + ACCESS_TTL, refresh_token: body.refresh_token, user: { id: u.id, email: u.email } });
     }
     if (gt === "password") {
-      const email = cleanEmail(body.email), now = Date.now();
+      const email = body.user_id ? "uid:" + String(body.user_id) : cleanEmail(body.email), now = Date.now();
       const a = await db.prepare("SELECT n,first_ms FROM attempts WHERE email=?").bind(email).first();
       if (a && now - a.first_ms < 900000 && a.n >= 8) return err(429, "Too many tries. Wait 15 minutes, or ask the owner to reset your password.");
-      const u = await db.prepare("SELECT id,email,pw,active FROM users WHERE email=?").bind(email).first();
+      const u = body.user_id ? await db.prepare("SELECT id,email,pw,active FROM users WHERE id=?").bind(String(body.user_id)).first() : await db.prepare("SELECT id,email,pw,active FROM users WHERE email=?").bind(email).first();
       const ok = u ? await checkPw(String(body.password || ""), u.pw) : (await hashPw("x"), false);
       if (!ok || !u.active) {
         await db.prepare("INSERT INTO attempts (email,n,first_ms) VALUES (?,1,?) ON CONFLICT(email) DO UPDATE SET n = CASE WHEN ?-first_ms > 900000 THEN 1 ELSE n+1 END, first_ms = CASE WHEN ?-first_ms > 900000 THEN ? ELSE first_ms END").bind(email, now, now, now, now).run();
@@ -155,6 +155,17 @@ async function auth(db, req, url, path) {
       return json(await issue(db, u));
     }
     return err(400, "Unsupported grant");
+  }
+  if (path === "/auth/v1/people" && req.method === "GET") {        // names only, so staff can pick themselves on the login page
+    const r = await db.prepare("SELECT id,name,pw FROM users WHERE active=1 AND email NOT LIKE 'owner:%' ORDER BY name COLLATE NOCASE").all();
+    return json(r.results.map((u) => ({ id: u.id, name: u.name, pending: !u.pw })));
+  }
+  if (path === "/auth/v1/claim" && req.method === "POST") {       // an employee added without a password chooses their own
+    const pw = String(body.password || ""); if (pw.length < 6) return err(400, "Choose a password of at least 6 characters.");
+    const u = await db.prepare("SELECT id,email,pw,active FROM users WHERE id=?").bind(String(body.user_id || "")).first();
+    if (!u || !u.active || u.pw) return err(400, "This name is already set up. Sign in with your password, or ask the owner to reset it.");
+    await db.prepare("UPDATE users SET pw=? WHERE id=? AND pw=''").bind(await hashPw(pw), u.id).run();
+    return json(await issue(db, u));
   }
   if (path === "/auth/v1/recover") return json({});          // no email is sent: the owner resets passwords
   const me = await caller(db, req);
@@ -197,15 +208,18 @@ async function auth(db, req, url, path) {
   if (path.startsWith("/auth/v1/admin/users")) {
     if (!me.active || me.role !== "owner") return err(403, "Only the owner can do this.");
     if (path === "/auth/v1/admin/users" && req.method === "GET") {
-      const r = await db.prepare("SELECT id,email,name,role,active,created_at FROM users ORDER BY created_at").all();
-      return json(r.results.map((u) => ({ ...u, active: !!u.active })));
+      const r = await db.prepare("SELECT id,email,name,role,active,created_at,pw FROM users ORDER BY created_at").all();
+      return json(r.results.map(({ pw, ...u }) => ({ ...u, active: !!u.active, pending: !pw })));
     }
     if (path === "/auth/v1/admin/users" && req.method === "POST") {
-      const email = cleanEmail(body.email), pw = String(body.password || ""), role = ROLES.includes(body.role) ? body.role : "engineer";
+      const pw = String(body.password || ""), role = ROLES.includes(body.role) ? body.role : "engineer";
+      const name = String(body.name || "").trim().slice(0, 80);
+      let email = cleanEmail(body.email);
+      if (!email) { if (!name) return err(400, "Enter the person's name."); email = name.toLowerCase().replace(/[^a-z0-9]+/g, ".").replace(/^\.+|\.+$/g, "") + "." + Math.random().toString(36).slice(2, 6) + "@savtech.local"; }
       if (!goodEmail(email)) return err(400, "Enter a valid email.");
-      if (pw.length < 8) return err(400, "Password must be at least 8 characters.");
-      const name = String(body.name || "").trim().slice(0, 80) || email.split("@")[0];
-      try { await db.prepare("INSERT INTO users (id,email,name,role,active,pw,created_at) VALUES (?,?,?,?,1,?,?)").bind(crypto.randomUUID(), email, name, role, await hashPw(pw), Date.now()).run(); }
+      if (pw && pw.length < 8) return err(400, "Password must be at least 8 characters, or leave it empty so the person chooses their own.");
+      const nm = name || email.split("@")[0];
+      try { await db.prepare("INSERT INTO users (id,email,name,role,active,pw,created_at) VALUES (?,?,?,?,1,?,?)").bind(crypto.randomUUID(), email, nm, role, pw ? await hashPw(pw) : "", Date.now()).run(); }
       catch (e) { return err(409, "That email already has a login."); }
       return json({ ok: true }, 201);
     }

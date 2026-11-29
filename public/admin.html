@@ -16,8 +16,8 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;
 <div class="c"><h3 style="margin:0 0 10px;font-size:16px">Add a person</h3>
 <div class="g">
 <div><label>Name</label><input id="nn" autocomplete="off"></div>
-<div><label>Email</label><input id="ne" type="email" autocomplete="off" autocapitalize="off"></div>
-<div><label>Password (8+ characters)</label><input id="np" type="text" autocomplete="off"></div>
+<div><label>Email (optional)</label><input id="ne" type="email" autocomplete="off" autocapitalize="off"></div>
+<div><label>Password (leave empty: they choose their own)</label><input id="np" type="text" autocomplete="off"></div>
 <div><label>Role</label><select id="nr"><option value="engineer">Engineer</option><option value="site_incharge">Site in-charge</option><option value="finance">Finance</option><option value="owner">Owner</option></select></div>
 <div><button id="add">Add login</button></div></div></div>
 <div class="msg" id="msg" role="status"></div>
@@ -42,11 +42,11 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;
       var tb = $("rows"); tb.textContent = "";
       us.forEach(function (u) {
         var tr = el("tr"); if (!u.active) tr.className = "off";
-        tr.appendChild(el("td", u.name)); tr.appendChild(el("td", u.email));
+        tr.appendChild(el("td", u.name)); tr.appendChild(el("td", /@savtech\.local$/.test(u.email) ? "(picks name at login)" : u.email));
         var tdr = el("td"), sel = el("select"); Object.keys(ROLE).forEach(function (k) { var o = el("option", ROLE[k]); o.value = k; if (k === u.role) o.selected = true; sel.appendChild(o); });
         sel.onchange = function () { call("PATCH", "/" + encodeURIComponent(u.id), { role: sel.value }).then(function () { say("Role saved.", true); }, function (e) { say(e.message); load(); }); };
         tdr.appendChild(sel); tr.appendChild(tdr);
-        tr.appendChild(el("td", u.active ? "Active" : "Switched off"));
+        tr.appendChild(el("td", !u.active ? "Switched off" : u.pending ? "Waiting for first sign-in" : "Active"));
         var ta = el("td"), b1 = el("button", "Reset password"), b2 = el("button", u.active ? "Switch off" : "Switch on"); b1.className = "o"; b2.className = u.active ? "d" : "o"; b1.style.marginRight = "6px";
         b1.onclick = function () { var p = prompt("New password for " + u.email + " (8+ characters):"); if (!p) return; call("PATCH", "/" + encodeURIComponent(u.id), { password: p }).then(function () { say("Password changed. Tell " + u.name + " the new password.", true); }, function (e) { say(e.message); }); };
         b2.onclick = function () { call("PATCH", "/" + encodeURIComponent(u.id), { active: !u.active }).then(function () { load(); }, function (e) { say(e.message); }); };
@@ -56,7 +56,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;
   }
   $("add").onclick = function () {
     say("");
-    call("POST", "", { name: $("nn").value, email: $("ne").value, password: $("np").value, role: $("nr").value }).then(function () { say("Login added. Give them the email and password.", true); $("nn").value = $("ne").value = $("np").value = ""; load(); }, function (e) { say(e.message); });
+    call("POST", "", { name: $("nn").value, email: $("ne").value, password: $("np").value, role: $("nr").value }).then(function () { say($("np").value ? "Login added. Give them the password." : "Added. Tell them to open the app, select their name and choose a password.", true); $("nn").value = $("ne").value = $("np").value = ""; load(); }, function (e) { say(e.message); });
   };
   function hist() {
     window.__srm.token().then(function (t) { return fetch(window.__srm.C.url + "/auth/v1/admin/history", { headers: window.__srm.hdr(t) }); }).then(function (r) { return r.ok ? r.json() : []; }).then(function (a) {

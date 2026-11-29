@@ -19,6 +19,7 @@ body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:150px;backg
 <div class="card">
   <img src="logo.png" alt="Savtech" style="display:block;margin:0 auto 8px;max-width:180px;max-height:70px" onerror="this.style.display='none'"><h1>Savtech Desk</h1><p class="sub" id="sub">Field Ops · Service Reports · Spares Prices<br>Sign in with your own login</p>
   <form id="f" autocomplete="on">
+    <div id="fs" hidden><label for="sel">Your name</label><select id="sel" style="width:100%;padding:11px;border:1px solid #c9d1e8;border-radius:8px;font-size:16px"></select></div>
     <div id="fn" hidden><label for="nm">Your name</label><input id="nm" type="text" autocomplete="name"></div>
     <div id="fe"><label for="em">Email</label><input id="em" type="email" autocomplete="username" required inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
     <div id="fp"><label for="pw" id="pwl">Password</label><input id="pw" type="password" autocomplete="current-password" required minlength="6" autocapitalize="off" autocorrect="off" spellcheck="false"><label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-top:6px;color:#5a6280;font-weight:400"><input type="checkbox" onchange="document.getElementById('pw').type=this.checked?'text':'password'" style="width:auto;margin:0"> Show password</label></div>
@@ -49,6 +50,25 @@ body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:150px;backg
   fetch(C.url + "/auth/v1/settings").then(function (r) { return r.json(); }).then(function (j) {
     if (j && j.setup && mode === "login") { mode = "setup"; $("fn").hidden = false; $("pw").autocomplete = "new-password"; $("pw").minLength = 8; $("pwl").textContent = "Choose a password (at least 8 characters)"; $("go").textContent = "Create the Owner login"; $("forgot").hidden = true; $("sub").innerHTML = "First-time setup<br>This first login becomes the Owner"; }
   }).catch(function () {});
+
+  /* staff pick their own name; a name added without a password lets the person choose one */
+  var pick = null, people = [];
+  function applyPick() {
+    var v = $("sel").value; pick = people.filter(function (p) { return p.id === v; })[0] || null;
+    $("fe").hidden = !!pick; $("em").required = !pick;
+    $("fp2").hidden = !(pick && pick.pending); $("pw2").required = !!(pick && pick.pending);
+    $("pwl").textContent = pick && pick.pending ? "Choose your password (at least 6 characters)" : "Password";
+    $("pw").autocomplete = pick && pick.pending ? "new-password" : "current-password";
+    $("go").textContent = pick && pick.pending ? "Create password & sign in" : "Sign in";
+  }
+  fetch(C.url + "/auth/v1/people", { headers: { apikey: C.anonKey } }).then(function (r) { return r.ok ? r.json() : []; }).then(function (a) {
+    if (!a.length || mode !== "login") return; people = a;
+    var s = $("sel"); s.innerHTML = "<option value=''>— Select your name —</option>";
+    a.forEach(function (p) { var o = document.createElement("option"); o.value = p.id; o.textContent = p.name + (p.pending ? "  (first time)" : ""); s.appendChild(o); });
+    var o2 = document.createElement("option"); o2.value = ""; o2.textContent = "Sign in with email instead"; o2.dataset.email = "1"; s.appendChild(o2);
+    $("fs").hidden = false; $("fe").hidden = true; $("em").required = false;
+    s.onchange = function () { applyPick(); var other = s.selectedIndex === s.options.length - 1; $("fe").hidden = !other; $("em").required = other; };
+  }).catch(function () {});
   function api(path, method, body, tok) {
     return fetch(C.url + path, { method: method, headers: { apikey: C.anonKey, "Content-Type": "application/json", Authorization: "Bearer " + (tok || C.anonKey) }, body: body ? JSON.stringify(body) : undefined })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, status: r.status, j: j }; }); });
@@ -69,8 +89,16 @@ body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:150px;backg
         saveAndGo(x.j);
       }, netFail); return;
     }
-    api("/auth/v1/token?grant_type=password", "POST", { email: $("em").value.trim(), password: $("pw").value }).then(function (x) {
-      if (!x.ok || !x.j.access_token) { say(x.status === 400 || x.status === 401 ? "Email or password is not correct." : "Could not sign in (" + x.status + "). Try again."); $("go").disabled = false; return; }
+    if (!pick && people.length && $("sel").selectedIndex === 0) { say("Select your name first."); $("go").disabled = false; return; }
+    if (pick && pick.pending) {
+      if ($("pw").value !== $("pw2").value) { say("The two passwords are not the same."); $("go").disabled = false; return; }
+      api("/auth/v1/claim", "POST", { user_id: pick.id, password: $("pw").value }).then(function (x) {
+        if (!x.ok || !x.j.access_token) { say((x.j && (x.j.msg || x.j.message)) || "Could not set the password.", false); $("go").disabled = false; return; }
+        saveAndGo(x.j);
+      }, netFail); return;
+    }
+    api("/auth/v1/token?grant_type=password", "POST", pick ? { user_id: pick.id, password: $("pw").value } : { email: $("em").value.trim(), password: $("pw").value }).then(function (x) {
+      if (!x.ok || !x.j.access_token) { say(x.status === 400 || x.status === 401 ? pick ? "Password is not correct. Ask the owner to reset it." : "Email or password is not correct." : "Could not sign in (" + x.status + "). Try again."); $("go").disabled = false; return; }
       var j = x.j; j.expires_at = j.expires_at || Math.floor(Date.now() / 1000) + (j.expires_in || 3600);
       try { localStorage.setItem(SK, JSON.stringify({ access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at, user: { id: j.user.id, email: j.user.email } })); } catch (e) { say("This browser is blocking storage, so sign-in cannot be kept. Turn off private mode."); $("go").disabled = false; return; }
       location.replace("app.html");
