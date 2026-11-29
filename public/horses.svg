@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 150"><defs><g id="h" fill="currentColor" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+<path stroke="none" d="M28 46 C40 34 70 34 92 40 C100 30 108 20 116 12 L121 4 L125 13 C134 15 142 21 151 31 C153 36 148 41 143 38 C138 34 132 34 128 38 C122 44 116 52 110 58 C100 66 80 66 60 62 C44 60 30 56 28 46Z"/>
+<path stroke="none" d="M30 46 C18 38 6 44 -8 62 C2 56 10 58 14 61 C8 65 4 71 -2 78 C14 72 24 64 34 54Z"/>
+<path fill="none" stroke-width="8" d="M98 60 L128 70 L148 62"/>
+<path fill="none" stroke-width="8" d="M88 62 L112 84 L96 98"/>
+<path fill="none" stroke-width="8" d="M38 54 L10 70 L-6 60"/>
+<path fill="none" stroke-width="8" d="M50 60 L34 84 L52 98"/>
+<path fill="none" stroke-width="5" opacity=".55" d="M96 36 C104 30 110 22 114 12 M90 38 C98 34 104 28 108 20"/>
+</g></defs><g color="#2a56b8"><use href="#h" transform="translate(30 28) scale(0.95)"/><use href="#h" transform="translate(190 24) scale(1.05)"/><use href="#h" transform="translate(350 34) scale(0.85)"/><use href="#h" transform="translate(500 22) scale(1.1)"/><use href="#h" transform="translate(670 30) scale(0.92)"/><use href="#h" transform="translate(820 24) scale(1.02)"/><use href="#h" transform="translate(960 36) scale(0.8)"/></g></svg>
