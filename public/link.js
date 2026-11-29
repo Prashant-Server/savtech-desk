@@ -42,7 +42,7 @@
     });
   }
   /* office only: start a draft quotation in Field Ops from a report's required spares (priced from the Price Desk) */
-  var office = false; window.__srm.profile().then(function (p) { office = ["owner", "site_incharge", "finance"].indexOf(p.role) >= 0; poButtons(); });
+  var office = false; window.__srm.profile().then(function (p) { office = ["owner", "finance"].indexOf(p.role) >= 0; poButtons(); });
   function poButtons() {
     var body = document.getElementById("poBody"); if (!office || !body) return;
     Array.prototype.forEach.call(body.rows, function (tr) {

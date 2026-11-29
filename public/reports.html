@@ -26882,6 +26882,14 @@ window.SV_KB = (function () {
     }
   });
 
+  /* start the new service report from a planned visit (called by Field Ops "Create report"): site, date and engineer come from the visit */
+  window.__startFromVisit = function (x) {
+    leaveReport(); var r = blankReport(), site = String(x.site || ""), so = SITES.find(function (s) { return s.location.toLowerCase() === site.toLowerCase(); }), cl = D0.clients.find(function (c) { return c.key === (so && so.client) || c.key === x.client; }) || D0.clients[0], pp = PEOPLE[String(x.eng || "").toLowerCase()], d = x.date || today();
+    Object.assign(r.m, { type: x.purpose === "Breakdown" ? "breakdown" : "amc", contract: x.contract === "CAMC" ? "CAMC" : "AMC", client: cl.key, clientName: cl.name, vendor: cl.vendor, location: site, date: d, reported: d, completed: d });
+    if (x.eng) r.team = [{ name: x.eng, role: (pp && pp.role) || "Engineer", mobile: (pp && pp.mobile) || "", days: 1 }];
+    S = r; normalise(S); if (site) fillSite(site); suggestNext(); persist(); editing = {}; renderAll(); showView("report"); toast("New report started for " + site + ". Add the valves in step 04.");
+  };
+
   /* ================= annual AMC summary ================= */
   var ANN = { site: "", from: "", to: "" };
   function annualBlocks() {

@@ -113,3 +113,20 @@
     new MutationObserver(hookInputs).observe(document.body, { childList: true, subtree: true });
   });
 })();
+
+/* Create report from a visit -> the new Service Report form, not the old Field Ops one */
+window.addEventListener("load", function () {
+  var old = window.openAddReport;
+  window.openAddReport = function (visitId) {
+    try {
+      var db = rDB(), v = (db.visits || []).find(function (x) { return x.id === visitId; });
+      if (v && parent && typeof parent.startReport === "function") {
+        var u = (db.users || []).find(function (e) { return e.id === v.engineerId; });
+        try { CM(); } catch (e) {}
+        parent.startReport({ site: v.location || "", date: v.visitDate || "", eng: (u && u.name) || (typeof CU !== "undefined" && CU.role === "engineer" ? CU.name : ""), contract: v.contractType || "AMC", client: v.customer || "" });
+        return;
+      }
+    } catch (e) {}
+    if (old) old.apply(this, arguments);
+  };
+});

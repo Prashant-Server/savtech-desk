@@ -38,7 +38,7 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
   function R(view, panel) { return { mod: "reports", src: "reports.html", view: view, panel: panel || "" }; }
   function F(page) { return { mod: "fieldops", src: "fieldops.html", page: page }; }
   function it(id, label, roles, t) { return { id: id, label: label, roles: roles, t: t }; }
-  var ENG = ["engineer"], OFF = OFFICE;
+  var ENG = ["engineer"], OFF = OFFICE, FIN = ["owner", "finance"];
   var MENU = [
     { head: "", items: [it("home", "Home", ALL, { mod: "home", src: "home.html" }), it("pipeline", "Job pipeline", OFF, F("dashboard"))] },
     { head: "Visits & tasks", items: [
@@ -52,9 +52,9 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
       it("prices", "Price list", OFF, { mod: "prices", src: "prices.html" }), it("catalog", "Spares catalogue", ALL, R("catalog")), it("store", "Stock", ALL, R("store")),
       it("sporders", "Spares orders", OFF, R("office", "Spares orders")), it("warranty", "Warranty register", OFF, R("office", "Warranty register"))] },
     { head: "Billing", items: [
-      it("quotes", "Quotations", OFF, F("quotations")), it("invoices", "Invoices", OFF, F("invoices")), it("challans", "Delivery challans", OFF, F("challans")),
-      it("payments", "Payments", OFF, F("payments")), it("gst", "GST tracker", OFF, F("gst")),
-      it("billing", "Billing & payments log", OFF, R("office", "Billing and payments")), it("deposits", "Bank guarantees & deposits", OFF, R("office", "Bank guarantees")),
+      it("quotes", "Quotations", FIN, F("quotations")), it("invoices", "Invoices", FIN, F("invoices")), it("challans", "Delivery challans", FIN, F("challans")),
+      it("payments", "Payments", FIN, F("payments")), it("gst", "GST tracker", FIN, F("gst")),
+      it("billing", "Billing & payments log", FIN, R("office", "Billing and payments")), it("deposits", "Bank guarantees & deposits", FIN, R("office", "Bank guarantees")),
       it("expenses", "Expense claims", OFF, R("office", "Travel and expense"))] },
     { head: "Contracts", items: [
       it("pos", "Purchase orders", OFF, F("purchase_orders")), it("contracts", "Contracts", OFF, F("contracts")), it("amc", "AMC schedule", ALL, R("contracts")),
@@ -116,6 +116,15 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
     try { localStorage.setItem("srm-last-mod", id); } catch (e) {}
     if (t.mod === "reports" || t.mod === "fieldops") { if (first) document.getElementById("load").style.display = "flex"; activate(f, t); }
   }
+  /* Field Ops "Create report" opens the new service report form, filled from the visit */
+  window.startReport = function (x) {
+    location.hash = "#newreport"; open("newreport");
+    var n = 0, t = setInterval(function () {
+      n++; var f = made.reports, w = f && f.contentWindow;
+      if (w && f.__loaded && typeof w.__startFromVisit === "function") { clearInterval(t); try { w.__startFromVisit(x); } catch (e) {} }
+      else if (n > 80) clearInterval(t);
+    }, 250);
+  };
   /* links from other pages and from notifications: #visits, #reports, #fieldops, #prices, #home ... */
   var ALIAS = { reports: "newreport", fieldops: "pipeline" };
   function route() {

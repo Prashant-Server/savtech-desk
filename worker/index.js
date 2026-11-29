@@ -91,7 +91,7 @@ async function collOk(db, me, c, w) {
   if (!me || !me.active) return false;
   if (me.role === "owner") return true;
   if (c === "loc") return w || isOffice(db, me);   // everyone can report their own position; only the office reads it
-  if (c === "billing" || c === "quotes" || c === "deposits") return isOffice(db, me);
+  if (c === "billing" || c === "quotes" || c === "deposits" || c === "fo_quotations" || c === "fo_invoices" || c === "fo_payments" || c === "fo_challans") return me.role === "finance";   // billing: owner and finance only
   if (c === "settings" || c === "roles") return !w || isOffice(db, me);
   if (c.startsWith("fo_")) {
     if (me.role === "site_incharge" || me.role === "finance") return true;
@@ -401,7 +401,7 @@ async function syncReport(db, id, data, deleted, uid, now) {
     const mq = await makeQuote(db, id, r, uid, now + 3);
     if (!mq.existed && !mq.empty) {
       stmts.push(...mq.stmts);
-      const who = (await officeIds(db)).filter((i) => i !== uid);
+      const who = (await db.prepare("SELECT id FROM users WHERE active=1 AND role IN ('owner','finance')").all()).results.map((r) => r.id).filter((i) => i !== uid);
       if (who.length) await sendPush(db, who, { title: "Report ready for billing", body: (twin.reportNo || "Report") + " · " + (m.location || "") + ": " + mq.items.length + " spare(s) to quote, " + mq.consumedItems.length + " used on site to bill.", url: "app.html#quotes" });
     }
   } catch (e) {}
@@ -643,7 +643,7 @@ async function rest(db, req, url, path) {
     return json(out);
   }
   if (t === "rpc/quote_from_report") {                  // office only: start a draft quotation in Field Ops from a service report's required spares
-    if (req.method !== "POST" || !["owner", "site_incharge", "finance"].includes(me.role) || !me.active) return err(403, "Not allowed");
+    if (req.method !== "POST" || !["owner", "finance"].includes(me.role) || !me.active) return err(403, "Not allowed");
     const body = await req.json().catch(() => ({})), rid = String(body.report_id || ""); if (!rid) return err(400, "report_id required");
     const rep = await getDoc(db, "reports/" + rid); if (!rep) return err(404, "Report not found");
     const now = Date.now(), mq = await makeQuote(db, rid, rep.d, me.id, now);
