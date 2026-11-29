@@ -130,3 +130,12 @@ window.addEventListener("load", function () {
     if (old) old.apply(this, arguments);
   };
 });
+
+/* WhatsApp: opens WhatsApp with a ready message (document no., site, amount) to the customer's number; attach the PDF from Export */
+function waShare(kind, id) {
+  var db = rDB(), d = (kind === "q" ? db.quotations : db.invoices).find(function (x) { return x.id === id; }); if (!d) return;
+  var no = kind === "q" ? d.quotNo : d.invoiceNo, tot = Number(d.totalWithGst || d.grandTotal || 0), ph = String(d.clientPhone || "").replace(/\D/g, "");
+  if (ph.length === 10) ph = "91" + ph;
+  var msg = "Dear " + (d.contactPerson || "Sir/Madam") + ",\n" + (kind === "q" ? "Please find our quotation " : "Please find our invoice ") + no + (d.site ? " for " + d.site : "") + (tot ? " (Rs. " + Math.round(tot).toLocaleString("en-IN") + " incl. GST)" : "") + ".\nRegards,\nSavtech Engineering";
+  window.open("https://wa.me/" + ph + "?text=" + encodeURIComponent(msg), "_blank");
+}

@@ -62,7 +62,7 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
     { head: "People & setup", items: [
       it("engineers", "Engineers & roles", OFF, F("engineers")), it("perf", "Engineer performance", ALL, R("people", "Engineer performance")), it("timesheet", "Timesheets", ALL, R("people", "Engineer timesheet")),
       it("engdocs", "Engineer documents", ALL, R("people", "Engineer documents")), it("instr", "Instruments & calibration", ALL, R("people", "Instruments")),
-      it("team", "Team location", OFF, { mod: "team", src: "team.html" }), it("logins", "Logins, history & AI key", ["owner"], { mod: "admin", src: "admin.html" }), it("company", "Company & sites", OFF, R("company")), it("settings", "Settings", OFF, F("settings"))] }
+      it("summary", "Monthly summary", OFF, { mod: "summary", src: "summary.html" }), it("team", "Team location", OFF, { mod: "team", src: "team.html" }), it("logins", "Logins, history & AI key", ["owner"], { mod: "admin", src: "admin.html" }), it("company", "Company & sites", OFF, R("company")), it("settings", "Settings", OFF, F("settings"))] }
   ];
   var byId = {}, frames = document.getElementById("frames"), made = {}, cur = "", side = document.getElementById("side");
   var CSS = { reports: ".appbar{display:none!important}", fieldops: "#sidebar{display:none!important}#app{display:block!important}#main{height:100vh}" };

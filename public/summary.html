@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Savtech Desk: Monthly summary</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef1f8;font:14px system-ui,-apple-system,Segoe UI,sans-serif;color:#18203a}
+.w{max-width:1000px;margin:0 auto;padding:18px}h1{font-size:22px;margin:4px 0 2px;color:#1f3a8a}h3{margin:0 0 10px;font-size:16px;color:#1f3a8a;padding-left:10px;border-left:4px solid #d62d2d}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0 16px}input,button{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid #c9d1e8}button{background:#1f3a8a;color:#fff;border:0;font-weight:600;cursor:pointer}
+.k{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;margin-bottom:16px}
+.k div{background:#fff;border-radius:14px;border-left:5px solid #2a56b8;box-shadow:0 2px 12px rgba(31,58,138,.1);padding:14px 16px}.k div.g{border-left-color:#1b9e4b}.k div.r{border-left-color:#d62d2d}
+.k b{display:block;font-size:28px;color:#1f3a8a}.k span{color:#5a6280}
+.c{background:#fff;border-radius:14px;box-shadow:0 2px 12px rgba(31,58,138,.08);padding:16px;margin-bottom:14px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #e3e7f2}th{background:#f4f6fc;color:#5a6280;font-size:12px}
+@media print{body{background:#fff}.bar{display:none}.k div,.c{box-shadow:none;border:1px solid #ddd}}
+</style></head><body><div class="w">
+<h1 id="ttl">Monthly summary</h1>
+<div class="bar"><label>Month <input type="month" id="mo"></label><button id="pr" type="button">Print / save as PDF</button></div>
+<div class="k" id="k"></div>
+<div class="c"><h3>Reports by engineer</h3><table><thead><tr><th>Engineer</th><th>Reports</th></tr></thead><tbody id="eb"></tbody></table></div>
+<div class="c"><h3>Reports by customer</h3><table><thead><tr><th>Customer</th><th>Reports</th></tr></thead><tbody id="cb"></tbody></table></div>
+</div>
+<script src="config.js"></script><script src="core.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); }, DBc = {}, role = "", money = false;
+  var d0 = new Date(); $("mo").value = d0.getFullYear() + "-" + String(d0.getMonth() + 1).padStart(2, "0");
+  function inM(s, m) { return String(s || "").slice(0, 7) === m; }
+  function rs(n) { return "₹" + Math.round(n).toLocaleString("en-IN"); }
+  function tile(t, v, cls) { var d = document.createElement("div"); d.className = cls || ""; d.innerHTML = "<b></b><span></span>"; d.firstChild.textContent = v; d.lastChild.textContent = t; $("k").appendChild(d); }
+  function rows(id, map) { var b = $(id); b.textContent = ""; Object.keys(map).sort(function (a, c) { return map[c] - map[a]; }).forEach(function (k) { var tr = document.createElement("tr"); [k || "-", map[k]].forEach(function (x) { var td = document.createElement("td"); td.textContent = x; tr.appendChild(td); }); b.appendChild(tr); }); if (!b.children.length) b.innerHTML = "<tr><td colspan=2>Nothing this month.</td></tr>"; }
+  function draw() {
+    var m = $("mo").value; $("k").textContent = ""; $("ttl").textContent = "Monthly summary · " + new Date(m + "-01").toLocaleString("en-IN", { month: "long", year: "numeric" });
+    var vs = (DBc.fo_visits || []).filter(function (v) { return inM(v.visitDate, m) && v.status !== "Cancelled"; }), done = vs.filter(function (v) { return v.status === "Completed"; });
+    var reps = (DBc.reports || []).filter(function (r) { return r && r.m && !r.example && inM(r.m.date, m); });
+    tile("Visits planned", vs.length); tile("Visits completed", done.length, "g"); tile("Reports made", reps.length, "g");
+    var late = (DBc.fo_visits || []).filter(function (v) { return v.status === "Scheduled" && String(v.visitDate || "") < new Date().toISOString().slice(0, 10); }).length; tile("Overdue visits now", late, late ? "r" : "");
+    if (money) {
+      var qs = (DBc.fo_quotations || []).filter(function (q) { return inM(q.quotDate, m); }), is = (DBc.fo_invoices || []).filter(function (i) { return inM(i.invoiceDate, m); }), ps = (DBc.fo_payments || []).filter(function (p) { return inM(p.date || p.paymentDate, m); });
+      var sum = function (a, f) { return a.reduce(function (s, x) { return s + Number(f(x) || 0); }, 0); };
+      tile("Quotations sent", qs.length); tile("Quoted value", rs(sum(qs, function (q) { return q.totalWithGst || q.grandTotal; })));
+      tile("Invoices raised", is.length); tile("Invoiced value", rs(sum(is, function (i) { return i.grandTotal || i.totalWithGst; })));
+      tile("Money received", rs(sum(ps, function (p) { return Number(p.amount || 0) + Number(p.tds || 0); })), "g");
+      var unpaid = (DBc.fo_invoices || []).filter(function (i) { return i.status !== "paid"; }), pay = DBc.fo_payments || [];
+      tile("Still to collect (all time)", rs(unpaid.reduce(function (s, i) { var rec = pay.filter(function (p) { return p.invoiceId === i.id; }).reduce(function (a, p) { return a + Number(p.amount || 0) + Number(p.tds || 0); }, 0); return s + Math.max(0, Number(i.grandTotal || i.totalWithGst || 0) - rec); }, 0)), "r");
+    }
+    var e = {}, c = {}; reps.forEach(function (r) { ((r.team || []).map(function (t) { return t.name; }).filter(Boolean).slice(0, 1).concat((r.team || []).length ? [] : ["(no engineer)"])).forEach(function (n) { e[n] = (e[n] || 0) + 1; }); var cl = r.m.clientName || r.m.client || ""; c[cl] = (c[cl] || 0) + 1; });
+    rows("eb", e); rows("cb", c);
+  }
+  $("mo").onchange = draw; $("pr").onclick = function () { window.print(); };
+  window.__srm.profile().then(function (p) { role = p.role; money = role === "owner" || role === "finance"; return window.claude.use("db"); }).then(function (db) {
+    ["fo_visits", "reports"].concat(money ? ["fo_quotations", "fo_invoices", "fo_payments"] : []).forEach(function (c) { db.collection(c).onSnapshot(function (s) { DBc[c] = s.docs.map(function (d) { return d.data(); }); draw(); }); });
+  });
+})();
+</script></body></html>

@@ -14,7 +14,7 @@ th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #e3e7f2;font-size
 .e{background:#fff;border-radius:14px;padding:18px;color:#5a6280}
 </style></head><body><div class="w">
 <h1>Team location</h1><p class="s">Where each engineer was last seen. A phone shares its position while Savtech Desk is open on it.</p>
-<div class="g" id="g"></div><h1 style="margin-top:22px;font-size:18px">Recent check-ins at sites</h1><p class="s">Location taken when an engineer pressed Check-in.</p><div class="e" style="padding:0;overflow:auto"><table id="ct" style="width:100%;border-collapse:collapse"><thead><tr><th>Date</th><th>Time</th><th>Engineer</th><th>Site</th><th>Map</th></tr></thead><tbody id="cb"></tbody></table></div><div class="e" id="e" style="display:none">No engineer has shared a location yet. They are asked to allow it the first time they open the app.</div>
+<div class="g" id="g"></div><h1 style="margin-top:22px;font-size:18px">Recent check-ins at sites</h1><p class="s">Location taken when an engineer pressed Check-in.</p><div class="e" style="padding:0;overflow:auto"><table id="ct" style="width:100%;border-collapse:collapse"><thead><tr><th>Date</th><th>Time</th><th>Engineer</th><th>Site</th><th>From site</th><th>Map</th></tr></thead><tbody id="cb"></tbody></table></div><div class="e" id="e" style="display:none">No engineer has shared a location yet. They are asked to allow it the first time they open the app.</div>
 </div>
 <script src="config.js"></script><script src="core.js"></script>
 <script>
@@ -42,6 +42,7 @@ th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #e3e7f2;font-size
     list.sort(function (x, y) { return (y.ci.date + (y.ci.time || "")).localeCompare(x.ci.date + (x.ci.time || "")); }).slice(0, 40).forEach(function (v) {
       var tr = document.createElement("tr");
       [v.ci.date, v.ci.time, eng[v.engineerId] || v.engineerName || "-", v.siteName || v.site || v.location || "-"].forEach(function (x) { var td = document.createElement("td"); td.textContent = x || "-"; tr.appendChild(td); });
+      var dd = document.createElement("td"); if (v.ci.distM != null) { dd.textContent = v.ci.distM < 1000 ? v.ci.distM + " m" : (v.ci.distM / 1000).toFixed(1) + " km"; if (v.ci.far) { dd.style.color = "#d62d2d"; dd.style.fontWeight = "700"; dd.textContent += " ⚠"; } } else dd.textContent = "-"; tr.appendChild(dd);
       var td = document.createElement("td"); if (v.ci.lat) { var a = document.createElement("a"); a.textContent = "Open map"; a.target = "_blank"; a.rel = "noopener"; a.href = "https://www.google.com/maps?q=" + v.ci.lat + "," + v.ci.lng; td.appendChild(a); } else td.textContent = "no GPS";
       tr.appendChild(td); b.appendChild(tr);
     });

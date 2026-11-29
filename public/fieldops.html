@@ -2151,6 +2151,7 @@ function pgQuotations(){
     <td><button class="btn btn-s btn-xs" onclick="viewQ('${q.id}')">View</button>
     ${q.status==='draft'&&CU.role!=='engineer'?`<button class="btn btn-p btn-xs" onclick="qStep('${q.id}','submitted')">✔ Mark sent</button>`:''}
     ${q.status==='submitted'&&!q.orderReceived&&CU.role!=='engineer'?`<button class="btn btn-p btn-xs" onclick="qOrder('${q.id}')">📥 Order received</button>`:''}
+    <button class="btn btn-s btn-xs" onclick="waShare('q','${q.id}')">💬 WhatsApp</button>
     ${q.orderReceived?`<span class="badge badge-invoiced" title="PO ${q.orderNo||''}">Order ✔</span>`:''}
     ${q.status==='submitted'&&(CU.role==='owner'||CU.role==='admin'||CU.role==='finance')?`<button class="btn btn-g btn-xs" onclick="genInvoice('${q.id}')">Invoice</button>`:''}
     ${q.status==='submitted'&&(CU.role==='admin'||CU.role==='finance'||CU.role==='site_incharge')?`<button class="btn btn-p btn-xs" onclick="genChallan('${q.id}','quotation')">📦 Challan</button>`:''}
@@ -2412,6 +2413,7 @@ function pgInvoices(){
       <td>
         <button class="btn btn-s btn-xs" onclick="viewInv('${inv.id}')">View</button>
         <button class="btn btn-g btn-xs" onclick="openAddPayment('${inv.id}')">+ Payment</button>
+        <button class="btn btn-s btn-xs" onclick="waShare('inv','${inv.id}')">💬 WhatsApp</button>
       </td>
     </tr>`;
   }).join('')||`<tr><td colspan="10" class="text-center txt-fg2" style="padding:32px">No invoices yet</td></tr>`;

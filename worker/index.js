@@ -516,6 +516,54 @@ async function morningReminders(db) {
     notified += (await sendPush(db, [id], { title: "Your visits and tasks", body: parts.join(", "), url: "app.html#visits", tag: "srd-morning" })).sent; }
   return { people: per.size, notified };
 }
+
+/* ---------- daily office alerts: low stock, unpaid invoices, contracts and orders about to end ---------- */
+async function docsOf(db, coll) {
+  const out = []; for (const d of (await db.prepare("SELECT data FROM docs WHERE coll=? AND deleted=0").bind(coll).all()).results) { try { out.push(JSON.parse(d.data)); } catch (e) {} } return out;
+}
+async function idsByRole(db, roles) { return (await db.prepare("SELECT id FROM users WHERE active=1 AND role IN (" + roles.map(() => "?").join(",") + ")").bind(...roles).all()).results.map((r) => r.id); }
+const metaGet = async (db, k) => { const r = await db.prepare("SELECT v FROM meta WHERE k=?").bind(k).first(); return r ? r.v : null; };
+const metaSet = (db, k, v) => db.prepare("INSERT INTO meta (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(k, String(v)).run();
+const rupees = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
+async function officeAlerts(db) {
+  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10), dayN = (s) => Math.floor(Date.parse(s + "T00:00:00Z") / 86400e3), t0 = dayN(today), sent = {};
+  /* 1. spares below their minimum level (the store and its movements live in the Reports module) */
+  try {
+    const st = {}, get = (n) => (st[String(n).trim().toLowerCase()] = st[String(n).trim().toLowerCase()] || { name: String(n).trim(), qty: 0, min: 0 });
+    for (const x of await docsOf(db, "moves")) { if (!x.name) continue; const s = get(x.name), q = Number(x.qty) || 0; if (["In", "BackGood", "Repaired"].includes(x.type)) s.qty += q; if (x.type === "Out") s.qty -= q; }
+    for (const x of await docsOf(db, "store")) if (x.name) get(x.name).min = Number(x.min) || 0;
+    const low = [];
+    for (const [k, s] of Object.entries(st)) {
+      const key = "al:low:" + k, prev = await metaGet(db, key);
+      if (s.min > 0 && s.qty < s.min) { if (prev === null || Number(prev) > s.qty) low.push(s); await metaSet(db, key, s.qty); }
+      else if (prev !== null) await db.prepare("DELETE FROM meta WHERE k=?").bind(key).run();
+    }
+    if (low.length) sent.lowStock = (await sendPush(db, await idsByRole(db, ["owner", "site_incharge", "finance"]), { title: "Spares below minimum stock", body: low.slice(0, 4).map((s) => s.name + " " + s.qty + "/" + s.min).join(", ") + (low.length > 4 ? " +" + (low.length - 4) + " more" : ""), url: "app.html#store", tag: "srd-lowstock" })).sent;
+  } catch (e) {}
+  /* 2. unpaid invoices at 15, 30 and 45 days */
+  try {
+    const pay = await docsOf(db, "fo_payments"), hits = []; let sum = 0;
+    for (const i of await docsOf(db, "fo_invoices")) {
+      if (i.status === "paid" || !i.invoiceDate) continue;
+      const age = t0 - dayN(String(i.invoiceDate).slice(0, 10)), lvl = age >= 45 ? 45 : age >= 30 ? 30 : age >= 15 ? 15 : 0; if (!lvl) continue;
+      const rec = pay.filter((p) => p.invoiceId === i.id).reduce((a, p) => a + Number(p.amount || 0) + Number(p.tds || 0), 0), due = Math.max(0, Number(i.grandTotal || i.totalWithGst || 0) - rec); if (due <= 0) continue;
+      const key = "al:pay:" + i.id; if (Number(await metaGet(db, key)) >= lvl) continue;
+      await metaSet(db, key, lvl); hits.push(i); sum += due;
+    }
+    if (hits.length) sent.payments = (await sendPush(db, await idsByRole(db, ["owner", "finance"]), { title: "Payment follow-up", body: hits.length + " invoice(s) unpaid for 15+ days, " + rupees(sum) + " to collect: " + hits.slice(0, 3).map((i) => i.invoiceNo + " " + (i.customer || "")).join(", "), url: "app.html#invoices", tag: "srd-payrem" })).sent;
+  } catch (e) {}
+  /* 3. contracts and purchase orders ending in 60, 30 or 7 days */
+  try {
+    const hits = [];
+    for (const [coll, label, f, no] of [["fo_contracts", "Contract", "endDate", "contractNo"], ["fo_purchaseOrders", "Purchase order", "validTo", "poNo"]]) for (const c of await docsOf(db, coll)) {
+      const end = String(c[f] || "").slice(0, 10); if (!end) continue; const left = dayN(end) - t0, lvl = left < 0 ? 0 : left <= 7 ? 7 : left <= 30 ? 30 : left <= 60 ? 60 : 99; if (lvl === 99 || lvl === 0 && left < -30) continue;
+      const key = "al:end:" + coll + ":" + (c.id || c[no]); const prev = await metaGet(db, key); if (prev !== null && Number(prev) <= lvl) continue;
+      await metaSet(db, key, lvl); hits.push(label + " " + (c[no] || "") + (left < 0 ? " ended" : " ends in " + left + " days") + (c.customer ? " (" + c.customer + ")" : ""));
+    }
+    if (hits.length) sent.expiry = (await sendPush(db, await idsByRole(db, ["owner", "site_incharge", "finance"]), { title: "Contracts and orders ending", body: hits.slice(0, 3).join("; ") + (hits.length > 3 ? " +" + (hits.length - 3) + " more" : ""), url: "app.html#contracts", tag: "srd-expiry" })).sent;
+  } catch (e) {}
+  return sent;
+}
 async function notifyFn(db, req) {
   const me = await caller(db, req); if (!me) return json({ error: "unauthorized" }, 401); if (!me.active) return json({ error: "forbidden" }, 403);
   const body = await req.json().catch(() => ({})), who = norm(body.who), direct = String(body.uid || "");
@@ -571,7 +619,7 @@ async function rest(db, req, url, path) {
       const st = [];
       for (const r of rows) {
         const path = String(r.path || ""), i = path.indexOf("/"); if (i < 1) return err(400, "bad path");
-        const coll = path.slice(0, i), id = path.slice(i + 1), data = typeof r.data === "string" ? r.data : JSON.stringify(r.data || {});
+        let data = typeof r.data === "string" ? r.data : JSON.stringify(r.data || {}); const coll = path.slice(0, i), id = path.slice(i + 1);
         if (data.length > 1500000) return err(413, "Record too large");
         if (!(await collOk(db, me, coll, true))) return err(403, "Not allowed");
         if (coll === "loc" && id !== me.id && !(await isOffice(db, me))) return err(403, "Not allowed");
@@ -580,6 +628,16 @@ async function rest(db, req, url, path) {
           try { const nv = JSON.parse(data), old = await getDoc(db, path);
             if (nv.engineerId && !r.deleted && (!old || old.d.engineerId !== nv.engineerId) && nv.engineerId !== me.id)
               await sendPush(db, [nv.engineerId], { title: "New visit assigned", body: (nv.visitNo || "Visit") + " · " + (nv.location || "") + " · " + (nv.visitDate || ""), url: "app.html#myvisits" }); } catch (e) {}
+        }
+        if (coll === "fo_visits" && !id.startsWith("rp_") && !r.deleted) {                  // check-in: compare with the site's saved position (the first check-in saves it)
+          try { const nv = JSON.parse(data), ci = nv.checkIn;
+            if (ci && ci.lat != null && ci.lng != null && nv.location && !(ci.distM != null)) {
+              const gk = "geo/" + norm(nv.location), g = await getDoc(db, gk), la = Number(ci.lat), ln = Number(ci.lng);
+              if (!g) { await db.batch(putStmts(db, gk, JSON.stringify({ site: nv.location, lat: la, lng: ln, by: me.id, auto: true }), Date.now(), false, me.id, Date.now())); ci.distM = 0; }
+              else { const R = 6371000, rad = (x) => x * Math.PI / 180, dl = rad(la - g.d.lat), dn = rad(ln - g.d.lng), h = Math.sin(dl / 2) ** 2 + Math.cos(rad(g.d.lat)) * Math.cos(rad(la)) * Math.sin(dn / 2) ** 2; ci.distM = Math.round(2 * R * Math.asin(Math.sqrt(h)));
+                if (ci.distM > 500) { ci.far = true; const who = (await idsByRole(db, ["owner", "site_incharge"])).filter((x) => x !== me.id); if (who.length) await sendPush(db, who, { title: "Check-in away from site", body: (await nameMap(db)).size ? (nv.visitNo || "Visit") + " · " + nv.location + ": " + (ci.distM / 1000).toFixed(1) + " km from the site" : "", url: "app.html#team" }); } }
+              data = JSON.stringify(nv); }
+          } catch (e) {}
         }
         const sy = (coll === "fo_visits" || coll === "visits") ? await syncVisits(db, coll, id, data, !!r.deleted, me.id, now) : { handled: false, stmts: [] };
         if (coll === "loc") st.push(db.prepare(UPSERT).bind(path, coll, id, data, upd, r.deleted ? 1 : 0, me.id, me.id, now));
@@ -680,5 +738,5 @@ export default {
     } catch (e) { return err(500, "Server error: " + (e && e.message ? e.message : e)); }
     return env.ASSETS.fetch(req);
   },
-  async scheduled(event, env, ctx) { ctx.waitUntil((async () => { await init(env.DB); await morningReminders(env.DB); })()); },
+  async scheduled(event, env, ctx) { ctx.waitUntil((async () => { await init(env.DB); await morningReminders(env.DB); await officeAlerts(env.DB); })()); },
 };
