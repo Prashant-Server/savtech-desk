@@ -90,6 +90,7 @@ async function isOffice(db, me) {
 async function collOk(db, me, c, w) {
   if (!me || !me.active) return false;
   if (me.role === "owner") return true;
+  if (c === "loc") return w || isOffice(db, me);   // everyone can report their own position; only the office reads it
   if (c === "billing" || c === "quotes" || c === "deposits") return isOffice(db, me);
   if (c === "settings" || c === "roles") return !w || isOffice(db, me);
   if (c.startsWith("fo_")) {
@@ -531,9 +532,11 @@ async function rest(db, req, url, path) {
         const coll = path.slice(0, i), id = path.slice(i + 1), data = typeof r.data === "string" ? r.data : JSON.stringify(r.data || {});
         if (data.length > 1500000) return err(413, "Record too large");
         if (!(await collOk(db, me, coll, true))) return err(403, "Not allowed");
+        if (coll === "loc" && id !== me.id && !(await isOffice(db, me))) return err(403, "Not allowed");
         const now = Date.now(), upd = Math.round(Number(r.updated)) || now;
         const sy = (coll === "fo_visits" || coll === "visits") ? await syncVisits(db, coll, id, data, !!r.deleted, me.id, now) : { handled: false, stmts: [] };
-        if (!sy.handled) st.push(...putStmts(db, path, data, upd, !!r.deleted, me.id, now));
+        if (coll === "loc") st.push(db.prepare(UPSERT).bind(path, coll, id, data, upd, r.deleted ? 1 : 0, me.id, me.id, now));
+        else if (!sy.handled) st.push(...putStmts(db, path, data, upd, !!r.deleted, me.id, now));
         st.push(...sy.stmts);
         if (coll === "reports") st.push(...(await syncReport(db, id, data, !!r.deleted, me.id, now)));
       }
@@ -545,6 +548,7 @@ async function rest(db, req, url, path) {
       if (!p || p.op !== "eq") return err(400, "path required");
       const row = await db.prepare("SELECT coll FROM docs WHERE path=?").bind(p.val).first(); if (!row) return none();
       if (!(await collOk(db, me, row.coll, true))) return err(403, "Not allowed");
+      if (row.coll === "loc" && !(await isOffice(db, me))) return err(403, "Not allowed");
       const now = Date.now(), cur = await db.prepare("SELECT data FROM docs WHERE path=?").bind(p.val).first(), del = !!body.deleted;
       const st = putStmts(db, p.val, cur.data, Math.round(Number(body.updated)) || now, del, me.id, now);
       const i = p.val.indexOf("/"), id = p.val.slice(i + 1);

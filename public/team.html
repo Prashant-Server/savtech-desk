@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Savtech Desk: Team location</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef1f8;font:14px system-ui,-apple-system,Segoe UI,sans-serif;color:#18203a}
+.w{max-width:1000px;margin:0 auto;padding:18px}h1{font-size:22px;margin:4px 0 2px;color:#1f3a8a}p.s{margin:0 0 14px;color:#5a6280}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
+.c{background:#fff;border-radius:14px;border-left:5px solid #2a56b8;box-shadow:0 2px 12px rgba(31,58,138,.1);padding:14px 16px}
+.c.old{border-left-color:#9aa3bd}.c b{font-size:16px}.c .t{color:#5a6280;font-size:12.5px;margin:2px 0 8px}
+.c a{display:inline-block;margin-right:8px;padding:7px 12px;border-radius:8px;background:#d62d2d;color:#fff;text-decoration:none;font-weight:600;font-size:13px}
+.c a.o{background:#e6eaf6;color:#1f3a8a}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#1b9e4b;margin-right:6px}.old .dot{background:#9aa3bd}
+.e{background:#fff;border-radius:14px;padding:18px;color:#5a6280}
+</style></head><body><div class="w">
+<h1>Team location</h1><p class="s">Where each engineer was last seen. A phone shares its position while Savtech Desk is open on it.</p>
+<div class="g" id="g"></div><div class="e" id="e" style="display:none">No engineer has shared a location yet. They are asked to allow it the first time they open the app.</div>
+</div>
+<script src="config.js"></script><script src="core.js"></script>
+<script>
+(function () {
+  var rows = [];
+  function ago(iso) { var m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000)); if (m < 2) return "just now"; if (m < 60) return m + " min ago"; if (m < 1440) return Math.round(m / 60) + " h ago"; return Math.round(m / 1440) + " days ago"; }
+  function draw() {
+    var g = document.getElementById("g"); g.textContent = "";
+    rows.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+    document.getElementById("e").style.display = rows.length ? "none" : "block";
+    rows.forEach(function (r) {
+      var old = Date.now() - Date.parse(r.at) > 3600000, c = document.createElement("div"); c.className = "c" + (old ? " old" : "");
+      var q = r.lat + "," + r.lng;
+      c.innerHTML = "<b><span class='dot'></span></b><div class='t'></div><a target='_blank' rel='noopener'>Open in Maps</a><a class='o' target='_blank' rel='noopener'>Directions</a>";
+      c.querySelector("b").appendChild(document.createTextNode(r.name || "Engineer"));
+      c.querySelector(".t").textContent = "Last seen " + ago(r.at) + " · accuracy ±" + (r.acc || "?") + " m · " + (r.trail ? r.trail.length : 0) + " recent points";
+      var l = c.querySelectorAll("a"); l[0].href = "https://www.google.com/maps?q=" + q; l[1].href = "https://www.google.com/maps/dir/?api=1&destination=" + q;
+      g.appendChild(c);
+    });
+  }
+  window.claude.use("db").then(function (db) { db.collection("loc").onSnapshot(function (s) { rows = s.docs.map(function (d) { return d.data(); }).filter(function (r) { return r && r.lat != null; }); draw(); }); });
+  setInterval(draw, 60000);
+})();
+</script></body></html>
