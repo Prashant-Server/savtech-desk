@@ -141,6 +141,28 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
     build(); route(); startTracking(p);
   });
 
+
+  /* offline pill: shows when there is no signal or saves are waiting to upload */
+  (function () {
+    var p = document.createElement("div"); p.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:9998;background:#1f2a4d;color:#fff;border-radius:20px;padding:8px 14px;font:600 13px system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.3);display:none"; document.body.appendChild(p);
+    function upd() { window.__srm.outbox.count().then(function (n) {
+      var off = navigator.onLine === false; if (!off && !n) { p.style.display = "none"; return; }
+      p.style.background = off ? "#b3261e" : "#1f3a8a"; p.textContent = off ? "📴 No signal · " + (n ? n + " change(s) saved on this phone" : "you can keep working") : "⬆ Sending " + n + " saved change(s)…"; p.style.display = "block"; }); }
+    window.addEventListener("online", upd); window.addEventListener("offline", upd); window.addEventListener("srm-outbox", upd); setInterval(upd, 4000); upd();
+  })();
+
+  /* owner: a gentle weekly reminder to download a backup */
+  window.__srm.profile().then(function (pf) {
+    if (pf.role !== "owner") return;
+    var last = Number(localStorage.getItem("srm-last-backup") || 0), snooze = Number(localStorage.getItem("srm-bk-snooze") || 0);
+    if (Date.now() - last < 7 * 864e5 || Date.now() < snooze) return;
+    var d = document.createElement("div"); d.style.cssText = "position:fixed;right:12px;top:12px;z-index:9997;max-width:300px;background:#fff;border:1px solid #d62d2d;border-left:5px solid #d62d2d;border-radius:10px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.2);font:14px system-ui,sans-serif;color:#18203a";
+    d.innerHTML = "<b>Time for a backup</b><div style='margin:4px 0 8px;color:#5a6280'>No backup downloaded in the last 7 days.</div>";
+    var go = document.createElement("button"), later = document.createElement("button"); go.textContent = "Back up now"; later.textContent = "Later";
+    go.style.cssText = "border:0;border-radius:8px;padding:7px 12px;background:#d62d2d;color:#fff;font-weight:700;margin-right:6px"; later.style.cssText = "border:0;border-radius:8px;padding:7px 12px;background:#eef2fb;color:#1f3a8a;font-weight:600";
+    go.onclick = function () { d.remove(); location.hash = "#logins"; }; later.onclick = function () { try { localStorage.setItem("srm-bk-snooze", String(Date.now() + 864e5)); } catch (e) {} d.remove(); };
+    d.appendChild(go); d.appendChild(later); document.body.appendChild(d);
+  });
   /* engineers: share position while the app is open (office can see it under People & setup > Team location) */
   function startTracking(p) {
     if (role !== "engineer" || !navigator.geolocation) return;

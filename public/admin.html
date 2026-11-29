@@ -22,6 +22,8 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;
 <div><button id="add">Add login</button></div></div></div>
 <div class="msg" id="msg" role="status"></div>
 <div class="c"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+<h1 style="margin-top:22px">Backup</h1><p class="s">Download everything (visits, reports, quotations, invoices, prices, locations, stock) as one file and keep it safe. Do this every week. Restoring puts those records back as they were in the file; it does not touch logins or the AI key.</p>
+<div class="c"><div class="g"><div><button id="bk">Download backup now</button></div><div><label>Restore from a backup file</label><input id="bkf" type="file" accept=".json,application/json"></div><div><button id="bkr" class="o">Restore</button></div></div><div class="msg" id="bkm"></div></div>
 <h1 style="margin-top:22px">AI reading of photos and purchase orders</h1><p class="s">Paste your Anthropic key once. It is stored on the server only and never shown again. Leave it empty and press Save to remove it.</p>
 <div class="c"><div class="g"><div><label>Anthropic API key</label><input id="ak" type="password" autocomplete="off" placeholder="sk-..."></div><div><button id="aks">Save key</button></div></div><div class="msg" id="akm"></div></div>
 <h1 style="margin-top:22px">Change history</h1><p class="s">Every save keeps the earlier version. If something was changed or deleted by mistake, put the old version back here.</p>
@@ -57,6 +59,35 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;
   $("add").onclick = function () {
     say("");
     call("POST", "", { name: $("nn").value, email: $("ne").value, password: $("np").value, role: $("nr").value }).then(function () { say($("np").value ? "Login added. Give them the password." : "Added. Tell them to open the app, select their name and choose a password.", true); $("nn").value = $("ne").value = $("np").value = ""; load(); }, function (e) { say(e.message); });
+  };
+
+  /* ---- backup and restore ---- */
+  function bm(t, ok) { $("bkm").textContent = t || ""; $("bkm").className = "msg " + (ok ? "ok" : "err"); }
+  function adm(path, method, body) { return window.__srm.token().then(function (t) { return fetch(window.__srm.C.url + "/auth/v1/admin/" + path, { method: method, headers: window.__srm.hdr(t), body: body ? JSON.stringify(body) : undefined }); }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.msg || j.message || "Failed"); return j; }); }); }
+  $("bk").onclick = function () {
+    var all = [], people = [], n = 0; bm("Preparing the backup…", true); $("bk").disabled = true;
+    (function page(off) {
+      adm("backup?offset=" + off, "GET").then(function (j) {
+        all = all.concat(j.docs); if (j.people) people = j.people; bm("Collected " + all.length + " of " + j.total + " records…", true);
+        if (j.next != null) return page(j.next);
+        var f = { app: "savtech-desk", version: 1, exported: new Date().toISOString(), people: people, docs: all }, d = new Date().toISOString().slice(0, 10);
+        var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(f)], { type: "application/json" })); a.download = "savtech-desk-backup-" + d + ".json"; document.body.appendChild(a); a.click(); a.remove();
+        try { localStorage.setItem("srm-last-backup", String(Date.now())); } catch (e) {}
+        bm("Backup downloaded: " + all.length + " records. Keep the file safe.", true); $("bk").disabled = false;
+      }).catch(function (e) { bm("Backup failed: " + e.message); $("bk").disabled = false; });
+    })(0);
+  };
+  $("bkr").onclick = function () {
+    var f = $("bkf").files[0]; if (!f) { bm("Choose the backup file first."); return; }
+    if (!confirm("Put the records in this file back? Records with the same name are replaced by the version in the file.")) return;
+    var rd = new FileReader(); rd.onload = function () {
+      var j; try { j = JSON.parse(rd.result); } catch (e) { bm("That is not a backup file."); return; }
+      if (!j || j.app !== "savtech-desk" || !Array.isArray(j.docs)) { bm("That is not a Savtech Desk backup file."); return; }
+      var i = 0, done = 0; (function nxt() {
+        if (i >= j.docs.length) { bm("Restored " + done + " records.", true); return; }
+        adm("backup-restore", "POST", { docs: j.docs.slice(i, i + 100) }).then(function (r) { done += r.restored; i += 100; bm("Restoring… " + Math.min(i, j.docs.length) + " of " + j.docs.length, true); nxt(); }).catch(function (e) { bm("Restore stopped: " + e.message); });
+      })();
+    }; rd.readAsText(f);
   };
   function hist() {
     window.__srm.token().then(function (t) { return fetch(window.__srm.C.url + "/auth/v1/admin/history", { headers: window.__srm.hdr(t) }); }).then(function (r) { return r.ok ? r.json() : []; }).then(function (a) {

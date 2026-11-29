@@ -191,6 +191,24 @@ async function auth(db, req, url, path) {
     return err(405, "Method not allowed");
   }
   /* owner only: earlier versions of any record, and putting one back */
+  if (path === "/auth/v1/admin/backup" || path === "/auth/v1/admin/backup-restore") {   // owner only: whole-database backup file and restore from one
+    if (!me.active || me.role !== "owner") return err(403, "Only the owner can do this.");
+    if (path === "/auth/v1/admin/backup" && req.method === "GET") {
+      const off = Math.max(0, Number(url.searchParams.get("offset")) || 0), lim = 100;
+      const rows = (await db.prepare("SELECT path,coll,id,data,updated,deleted FROM docs ORDER BY path LIMIT ? OFFSET ?").bind(lim, off).all()).results;
+      const total = (await db.prepare("SELECT COUNT(*) AS n FROM docs").first()).n;
+      const people = off === 0 ? (await db.prepare("SELECT id,email,name,role,active FROM users ORDER BY created_at").all()).results : undefined;
+      return json({ docs: rows, offset: off, next: off + rows.length < total ? off + rows.length : null, total, people });
+    }
+    if (path === "/auth/v1/admin/backup-restore" && req.method === "POST") {
+      const docs = Array.isArray(body.docs) ? body.docs.slice(0, 100) : [], now = Date.now(), st = [];
+      for (const d of docs) { if (!d || typeof d.path !== "string" || !d.path.includes("/") || typeof d.data !== "string") continue; const i = d.path.indexOf("/");
+        st.push(db.prepare(UPSERT).bind(d.path, d.path.slice(0, i), d.path.slice(i + 1), d.data, Number(d.updated) || now, d.deleted ? 1 : 0, me.id, me.id, now)); }
+      if (st.length) await db.batch(st);
+      return json({ ok: true, restored: st.length });
+    }
+    return err(405, "Method not allowed");
+  }
   if (path === "/auth/v1/admin/history" || path === "/auth/v1/admin/restore") {
     if (!me.active || me.role !== "owner") return err(403, "Only the owner can do this.");
     if (path === "/auth/v1/admin/history" && req.method === "GET") {

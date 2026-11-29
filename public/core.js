@@ -58,6 +58,35 @@
   }
   function netErr(e) { if (e && e.code) throw e; var x = new Error("offline"); x.code = "unavailable"; throw x; }
 
+  /* ---------- offline outbox: a save made with no signal is kept on the phone and sent when the signal is back ---------- */
+  var OB = (function () {
+    var dbp = null;
+    function idb() { if (!dbp) dbp = new Promise(function (res, rej) { try { var q = indexedDB.open("srm-outbox", 1); q.onupgradeneeded = function () { q.result.createObjectStore("q", { keyPath: "key" }); }; q.onsuccess = function () { res(q.result); }; q.onerror = function () { rej(q.error); }; } catch (e) { rej(e); } }); return dbp; }
+    function tx(mode, fn) { return idb().then(function (d) { return new Promise(function (res, rej) { var t = d.transaction("q", mode), r = fn(t.objectStore("q")); t.oncomplete = function () { res(r && r.result); }; t.onerror = function () { rej(t.error); }; }); }); }
+    return { put: function (it) { return tx("readwrite", function (s) { return s.put(it); }); }, del: function (k) { return tx("readwrite", function (s) { return s.delete(k); }); }, all: function () { return tx("readonly", function (s) { return s.getAll(); }); } };
+  })();
+  function obMine() { return OB.all().then(function (a) { return a.filter(function (x) { return S && S.user && x.uid === S.user.id; }).sort(function (a, b) { return a.ts - b.ts; }); }).catch(function () { return []; }); }
+  function obTell() { try { window.dispatchEvent(new Event("srm-outbox")); } catch (e) {} }
+  function obAdd(kind, path, row) { return OB.put({ key: S.user.id + "|" + path, uid: S.user.id, kind: kind, path: path, row: row, ts: Date.now() }).then(obTell, function () { throw netErr(); }); }
+  var flushing = false;
+  function obFlush() {
+    if (flushing || navigator.onLine === false) return Promise.resolve();
+    flushing = true;
+    return obMine().then(function (list) {
+      function next(i) {
+        if (i >= list.length) return;
+        var it = list[i], req = it.kind === "del" ? rest("PATCH", "docs?path=eq." + enc(it.path), { deleted: true, updated: it.ts }, { Prefer: "return=minimal" }) : rest("POST", "docs?on_conflict=path", it.row, { Prefer: "resolution=merge-duplicates,return=minimal" });
+        return req.then(function (r) {
+          if (r.status >= 500 || r.status === 429) return;                       // server busy: try again later
+          return OB.del(it.key).then(function () { obTell(); return next(i + 1); });   // saved, or refused for good (never blocks the rest)
+        });
+      }
+      return next(0);
+    }).catch(function () {}).then(function () { flushing = false; });
+  }
+  window.addEventListener("online", function () { setTimeout(obFlush, 800); });
+  setInterval(obFlush, 20000); setTimeout(obFlush, 2500);
+
   /* ---------- the shared store the app calls "db" ---------- */
   var SEL = "path,id,data,updated,rev,server_at,deleted";
   var subs = [], since = null, baseP = null, pollT = null, polling = false;
@@ -130,10 +159,10 @@
       return {
         set: function (body) {
           var row = { path: path, coll: coll, id: id, data: JSON.stringify(body), updated: Math.round(Number(body && body.updated)) || Date.now(), deleted: false };
-          return rest("POST", "docs?on_conflict=path", row, { Prefer: "resolution=merge-duplicates,return=minimal" }).then(function (r) { if (!r.ok) return fail(r, "save"); }, netErr);
+          return rest("POST", "docs?on_conflict=path", row, { Prefer: "resolution=merge-duplicates,return=minimal" }).then(function (r) { if (!r.ok) return fail(r, "save"); }, function (e) { if (e && e.code) throw e; return obAdd("set", path, row); });
         },
         delete: function () {
-          return rest("PATCH", "docs?path=eq." + enc(path), { deleted: true, updated: Date.now() }, { Prefer: "return=minimal" }).then(function (r) { if (!r.ok) return fail(r, "delete"); }, netErr);
+          return rest("PATCH", "docs?path=eq." + enc(path), { deleted: true, updated: Date.now() }, { Prefer: "return=minimal" }).then(function (r) { if (!r.ok) return fail(r, "delete"); }, function (e) { if (e && e.code) throw e; return obAdd("del", path, null); });
         }
       };
     }
@@ -145,8 +174,9 @@
     if (prof) return prof;
     prof = rest("GET", "profiles?id=eq." + enc(S.user.id) + "&select=name,role,active").then(function (r) { return r.ok ? r.json() : []; }).then(function (a) {
       var p = a && a[0]; if (!p || p.active === false) { blocked(); return { name: "", role: "", active: false }; }
+      try { localStorage.setItem("srm-prof-" + S.user.id, JSON.stringify(p)); } catch (e) {}
       return p;
-    }).catch(function () { prof = null; return { name: (S.user.email || "").split("@")[0], role: "engineer", active: true, offline: true }; });
+    }).catch(function () { prof = null; try { var cp = JSON.parse(localStorage.getItem("srm-prof-" + S.user.id) || "null"); if (cp) return cp; } catch (e) {} return { name: (S.user.email || "").split("@")[0], role: "engineer", active: true, offline: true }; });
     return prof;
   }
   var USER = {
@@ -232,7 +262,7 @@
   };
   var vapidP = fetch(C.url + "/auth/v1/vapid").then(function (r) { return r.json(); }).then(function (j) { if (j && j.key) C.vapidPublic = j.key; }).catch(function () {});
   window.__srmEnv = { hosted: true, embed: EMBED };
-  window.__srm = { C: C, session: function () { return S; }, token: token, rest: rest, enc: enc, fail: fail, DB: DB, profile: profile, signOut: signOut, hdr: hdr };
+  window.__srm = { outbox: { count: function () { return obMine().then(function (a) { return a.length; }); }, flush: obFlush }, C: C, session: function () { return S; }, token: token, rest: rest, enc: enc, fail: fail, DB: DB, profile: profile, signOut: signOut, hdr: hdr };
 
   /* ---------- runtime ---------- */
   window.claude = { use: function (n) {
