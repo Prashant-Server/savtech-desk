@@ -44,7 +44,7 @@
       big = el("div", null, "big"); [["📍 Check in at site", "#checkin", ""], ["📅 My visits", "#myvisits", "b"], ["📝 New service report", "#newreport", "b"]].forEach(function (a) { var b = el("button", a[0], a[2]); b.onclick = function () { open(a[1]); }; big.appendChild(b); }); host.appendChild(big);
     }
     var att = card("Needs your attention", "<div class='att' id='attL'></div>", "attC"); host.appendChild(att);
-    if (role !== "engineer") { var ch = card("Last 6 months", "<div class='ch' id='chs'></div>", "chC"); host.appendChild(ch); host.appendChild(card("Where the team is", "<div id='map'></div><p class='dim' style='margin:6px 0 0'>Red = seen in the last hour. Grey = older.</p>", "mapC")); }
+    if (role !== "engineer") { var ch = card("Last 6 months", "<div class='ch' id='chs'></div>", "chC"); host.appendChild(ch); }
   }
   function row(n, text, h, red) { var a = el("a", null, red ? "r" : ""); a.appendChild(el("b", n)); a.appendChild(el("span", text)); a.onclick = function () { open(h); }; return a; }
   function draw(DB, me) {
@@ -75,7 +75,6 @@
         html += "<div><b>Invoiced and received (₹ thousand)</b>" + bars("Money", lab, [{ v: sm(inv, function (i) { return i.grandTotal || i.totalWithGst; }, function (i) { return i.invoiceDate; }), c: "#2a56b8", n: "Invoiced" }, { v: sm(pys, function (p) { return Number(p.amount || 0) + Number(p.tds || 0); }, function (p) { return p.date || p.paymentDate; }), c: "#1b9e4b", n: "Received" }]) + "</div>"; }
       chs.innerHTML = html;
     }
-    var mp = $("map"); if (mp && (DB.loc || []).length) window.svMap(mp, (DB.loc || []).filter(function (r) { return r.lat != null; })); else if (mp && !mapDone) { mapDone = true; mp.innerHTML = "<p class='dim' style='padding:14px'>No engineer has shared a location yet.</p>"; }
   }
   window.__homeExtras = draw;
 })();
