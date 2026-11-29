@@ -80,4 +80,10 @@
 
   /* ---- preload: open the two big modules in the background so screens appear faster ---- */
   setTimeout(function () { if (navigator.onLine === false) return; try { ["reports", "fieldops"].forEach(function (m) { if (!S.made[m]) { var t = S.byMod(m); if (t) { var f = S.frameFor(t); f.style.display = "none"; } } }); } catch (e) {} }, 4000);
+
+  /* while a pop-up form is open inside a page, hide the floating buttons and the backup reminder so they never cover the form */
+  setInterval(function () {
+    var open = false; try { Object.keys(S.made).forEach(function (k) { var f = S.made[k]; try { if (f && f.style.display !== "none" && f.contentDocument && f.contentDocument.querySelector(".ov")) open = true; } catch (e) {} }); } catch (e) {}
+    ["fab", "hlp", "srmBk"].forEach(function (i) { var e = document.getElementById(i); if (e) e.style.visibility = open ? "hidden" : ""; });
+  }, 400);
 })();

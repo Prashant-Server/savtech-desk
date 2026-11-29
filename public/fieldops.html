@@ -1156,65 +1156,72 @@ function onVDepotChange(){
   document.getElementById('v-loc').value=depot.name;
   const ct=document.getElementById('v-ctype');if(ct)ct.value='AMC';
 }
+function vSeg(id,val){const s=document.getElementById(id);if(!s)return;s.value=val;s.dispatchEvent(new Event('change'));document.querySelectorAll('[data-seg="'+id+'"]').forEach(b=>b.classList.toggle('on',b.dataset.v===val));vSummary();}
+function vDate(off){const d=new Date();if(off==='mon'){d.setDate(d.getDate()+((8-d.getDay())%7||7));}else d.setDate(d.getDate()+off);const el=document.getElementById('v-date');el.value=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');vSummary();}
+function vSummary(){
+  ['v-cust','v-eng','v-ctype','v-status'].forEach(i=>{const s=document.getElementById(i);if(s)document.querySelectorAll('[data-seg="'+i+'"]').forEach(b=>b.classList.toggle('on',b.dataset.v===s.value));});
+  const g=i=>document.getElementById(i),loc=(g('v-loc')?.value||'').trim(),dt=g('v-date')?.value||'',eid=g('v-eng')?.value||'',db=rDB(),en=db.users.find(u=>u.id===eid);
+  const id=g('v-id')?.value||'';
+  const dup=loc&&dt?db.visits.filter(x=>x.id!==id&&x.status!=='Cancelled'&&x.visitDate===dt&&String(x.location||'').trim().toLowerCase()===loc.toLowerCase()):[];
+  const d=g('v-dup');if(d){d.style.display=dup.length?'block':'none';d.textContent=dup.length?'⚠ '+(dup[0].visitNo||'A visit')+' to this site is already planned on '+fmt(dt)+(dup[0].engineerId?' ('+(db.users.find(u=>u.id===dup[0].engineerId)?.name||'')+')':'')+'.':'';}
+  const s=g('v-sum');if(s){const dd=dt?new Date(dt+'T00:00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'}):'a date';
+    s.innerHTML=loc?`<b>${en?en.name:'Engineer not assigned yet'}</b> → ${loc} · ${dd}`:'Pick the customer and location to begin.';}
+}
 function openAddVisit(id,poId){
   const db=rDB();const v=id?db.visits.find(x=>x.id===id):null;
   const engineers=db.users.filter(u=>u.role==='engineer');
   const pos=db.purchaseOrders;
   const hpclCon=getHPCLContract();
   const hpclDepotOpts=hpclCon?hpclCon.depots.map(d=>`<option value="${d.line}" ${v?.depotLine===d.line?'selected':''}>${d.name} (${d.state}) — ${d.perVisitQty} Nos</option>`).join(''):'';
-  const isCustHPCL=v?.customer==='HPCL'||(!v);
-  SM(`<div class="mhd"><h3>${v?'Edit':'New'} Visit</h3><button class="btn btn-s btn-xs" onclick="CM()">✕</button></div>
-  <div class="mbody"><div class="form-grid">
-    <div class="form-group"><label>Visit Number *</label><input id="v-no" value="${v?.visitNo||''}"></div>
-    <div class="form-group"><label>Customer *</label><select id="v-cust" onchange="onVCustChange()">${CUSTS.map(c=>`<option ${v?.customer===c?'selected':''}>${c}</option>`).join('')}</select></div>
-    <div class="form-group" id="v-depot-wrap" style="display:none"><label>HPCL Depot</label>
-      <select id="v-depot" onchange="onVDepotChange()">
-        <option value="">— Select Depot —</option>
-        ${hpclDepotOpts}
-      </select>
-    </div>
-    <div class="form-group"><label>Location / Terminal</label><input id="v-loc" value="${v?.location||''}"></div>
-    <div class="form-group"><label>Visit Date *</label><input id="v-date" type="date" value="${v?.visitDate||today()}"></div>
-    <div class="form-group"><label>Linked PO</label><select id="v-po">
-      <option value="">— None —</option>
-      ${pos.map(p=>`<option value="${p.id}" ${(v?.poId===p.id||poId===p.id)?'selected':''}>${p.poNo} (${p.customer})</option>`).join('')}
-    </select></div>
-    <div class="form-group"><label>Contract Type</label><select id="v-ctype">
-      <option ${v?.contractType==='AMC'?'selected':''}>AMC</option>
-      <option ${v?.contractType==='CAMC'?'selected':''}>CAMC</option>
-      <option ${v?.contractType==='One-Time'?'selected':''}>One-Time</option>
-    </select></div>
-    <div class="form-group"><label>Assign Engineer</label><select id="v-eng">
-      <option value="">— Unassigned —</option>
-      ${engineers.map(e=>`<option value="${e.id}" ${v?.engineerId===e.id?'selected':''}>${e.name}</option>`).join('')}
-    </select></div>
-    <div class="form-group"><label>Status</label><select id="v-status">
-      ${['Scheduled','In Progress','Completed','Cancelled'].map(s=>`<option ${v?.status===s?'selected':''}>${s}</option>`).join('')}
-    </select></div>
-  </div>
-  <div class="sep"></div>
-  <div class="bold mb-8">✈️ Travel Details</div>
-  <div class="form-grid">
-    <div class="form-group"><label>Travel Mode</label><select id="v-tmode">
-      <option value="">— Select —</option>
-      ${TRAVEL_MODES.map(m=>`<option ${v?.travelMode===m?'selected':''}>${m}</option>`).join('')}
-    </select></div>
-    <div class="form-group"><label>From</label><input id="v-tfrom" value="${v?.travelFrom||''}" placeholder="City / Station"></div>
-    <div class="form-group"><label>To</label><input id="v-tto" value="${v?.travelTo||''}" placeholder="City / Station"></div>
-    <div class="form-group"><label>Departure Date</label><input id="v-tdep" type="date" value="${v?.travelDep||''}"></div>
-    <div class="form-group"><label>Return Date</label><input id="v-tret" type="date" value="${v?.travelRet||''}"></div>
-    <div class="form-group full"><label>Travel Notes</label><textarea id="v-tnotes" rows="2">${v?.travelNotes||''}</textarea></div>
-    <div class="form-group full"><label>Attach Travel Document (ticket/boarding pass)</label>
-      <div class="file-drop" onclick="document.getElementById('v-tfile').click()">📎 Click to attach (PDF/Image, max 2MB)</div>
+  const t0=today(),ymd=t0.replace(/-/g,''),n0=db.visits.filter(x=>x.visitDate===t0).length+1;
+  const no=v?v.visitNo:('V-'+ymd+'-'+String(n0).padStart(2,'0'));
+  const cust=v?.customer||CUSTS[0],ct=v?.contractType||'AMC',st=v?.status||'Scheduled',eng=v?.engineerId||'';
+  const chip=(sid,val,label,cur)=>`<button type="button" class="vchip ${cur===val?'on':''}" data-seg="${sid}" data-v="${val}" onclick="vSeg('${sid}','${val}')">${label}</button>`;
+  SM(`<style>
+    .vf .sec{margin:0 0 16px}.vf .sec>.h{font-weight:700;font-size:14px;margin-bottom:8px;display:flex;align-items:center;gap:8px}
+    .vf .num{display:inline-flex;width:22px;height:22px;border-radius:50%;background:#1f3a8a;color:#fff;font-size:12px;align-items:center;justify-content:center}
+    .vf .chips{display:flex;flex-wrap:wrap;gap:8px}.vchip{border:1.5px solid #c9d1e8;background:#fff;color:#1f3a8a;border-radius:999px;padding:9px 16px;font-size:14px;font-weight:600;cursor:pointer}
+    .vchip.on{background:#1f3a8a;border-color:#1f3a8a;color:#fff}.vchip.sm{padding:6px 12px;font-size:13px}
+    .vf input,.vf select,.vf textarea{width:100%}.vf details{border:1px solid #e3e7f2;border-radius:10px;padding:8px 12px;margin-bottom:10px}.vf summary{cursor:pointer;font-weight:600;color:#1f3a8a}
+    .vf #v-dup{display:none;margin-top:8px;padding:8px 10px;border-radius:8px;background:#fff3cd;color:#7a5b00;font-size:13px}
+    .vf #v-sum{position:sticky;bottom:0;background:#eef2fb;border-radius:10px;padding:10px 14px;font-size:14px;margin-top:6px}
+    .vf .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:560px){.vf .row2{grid-template-columns:1fr}}
+  </style>
+  <div class="mhd"><h3>${v?'Edit visit':'New visit'}</h3><button class="btn btn-s btn-xs" onclick="CM()">✕</button></div>
+  <div class="mbody vf"><input type="hidden" id="v-id" value="${id||''}">
+    <div class="sec"><div class="h"><span class="num">1</span> Where is the visit?</div>
+      <div class="chips" style="margin-bottom:10px">${CUSTS.map(c=>chip('v-cust',c,c,cust)).join('')}</div>
+      <select id="v-cust" onchange="onVCustChange();vSummary()" style="display:none">${CUSTS.map(c=>`<option ${cust===c?'selected':''}>${c}</option>`).join('')}</select>
+      <div class="form-group" id="v-depot-wrap" style="display:none"><select id="v-depot" onchange="onVDepotChange()"><option value="">— Select Depot —</option>${hpclDepotOpts}</select></div>
+      <label style="font-size:13px;color:#5a6280">Location / terminal</label>
+      <input id="v-loc" value="${(v?.location||'').replace(/"/g,'&quot;')}" oninput="vSummary()" onchange="vSummary()"></div>
+    <div class="sec"><div class="h"><span class="num">2</span> When?</div>
+      <div class="chips" style="margin-bottom:8px"><button type="button" class="vchip sm" onclick="vDate(0)">Today</button><button type="button" class="vchip sm" onclick="vDate(1)">Tomorrow</button><button type="button" class="vchip sm" onclick="vDate('mon')">Next Monday</button></div>
+      <input id="v-date" type="date" value="${v?.visitDate||today()}" onchange="vSummary()"><div id="v-dup"></div></div>
+    <div class="sec"><div class="h"><span class="num">3</span> Who goes?</div>
+      <div class="chips">${chip('v-eng','','Assign later',eng)}${engineers.map(e=>chip('v-eng',e.id,e.name,eng)).join('')}</div>
+      <select id="v-eng" style="display:none"><option value="">— Unassigned —</option>${engineers.map(e=>`<option value="${e.id}" ${eng===e.id?'selected':''}>${e.name}</option>`).join('')}</select>
+      <div class="txt-fg2" style="font-size:12px;margin-top:6px">The engineer gets an alert on the phone as soon as you save.</div></div>
+    <div class="sec"><div class="h"><span class="num">4</span> What kind of visit?</div>
+      <div class="chips">${['AMC','CAMC','One-Time'].map(c=>chip('v-ctype',c,c,ct)).join('')}</div>
+      <select id="v-ctype" style="display:none">${['AMC','CAMC','One-Time'].map(c=>`<option ${ct===c?'selected':''}>${c}</option>`).join('')}</select>
+      <textarea id="v-notes" rows="2" placeholder="Instructions for the engineer (optional)" style="margin-top:10px">${v?.notes||''}</textarea></div>
+    <div class="sec"><div class="h">Visit number</div><div class="row2"><input id="v-no" value="${no}"><div class="txt-fg2" style="font-size:12px;align-self:center">Made for you. Change it only if you use your own numbers.</div></div></div>
+    <details ${(v&&(v.status!=='Scheduled'))?'open':''}><summary>Status${v?'':' (new visits start as Scheduled)'}</summary><div class="chips" style="margin-top:8px">${['Scheduled','In Progress','Completed','Cancelled'].map(s=>chip('v-status',s,s,st)).join('')}</div>
+      <select id="v-status" style="display:none">${['Scheduled','In Progress','Completed','Cancelled'].map(s=>`<option ${st===s?'selected':''}>${s}</option>`).join('')}</select></details>
+    <details ${(v&&(v.travelMode||v.travelFile||v.travelNotes))?'open':''}><summary>✈️ Travel details (optional)</summary><div class="row2" style="margin-top:8px">
+      <div><label>Travel mode</label><select id="v-tmode"><option value="">— Select —</option>${TRAVEL_MODES.map(m=>`<option ${v?.travelMode===m?'selected':''}>${m}</option>`).join('')}</select></div><div></div>
+      <div><label>From</label><input id="v-tfrom" value="${v?.travelFrom||''}" placeholder="City / Station"></div><div><label>To</label><input id="v-tto" value="${v?.travelTo||''}" placeholder="City / Station"></div>
+      <div><label>Departure date</label><input id="v-tdep" type="date" value="${v?.travelDep||''}"></div><div><label>Return date</label><input id="v-tret" type="date" value="${v?.travelRet||''}"></div></div>
+      <label style="margin-top:8px;display:block">Travel notes</label><textarea id="v-tnotes" rows="2">${v?.travelNotes||''}</textarea>
+      <div class="file-drop" style="margin-top:8px" onclick="document.getElementById('v-tfile').click()">📎 Attach ticket (PDF/Image, max 2MB)</div>
       <input type="file" id="v-tfile" hidden accept=".pdf,.jpg,.jpeg,.png" onchange="handleVFile(this)">
-      <div id="v-file-preview">${v?.travelFile?`<span class="file-chip">📄 ${v.travelFileName||'File'} <button class="dr" style="font-size:11px" onclick="clearVFile()">✕</button></span>`:''}</div>
-    </div>
+      <div id="v-file-preview">${v?.travelFile?`<span class="file-chip">📄 ${v.travelFileName||'File'} <button class="dr" style="font-size:11px" onclick="clearVFile()">✕</button></span>`:''}</div></details>
+    <details ${(v?.poId||poId)?'open':''}><summary>🧾 Linked purchase order (optional)</summary><select id="v-po" style="margin-top:8px"><option value="">— None —</option>${pos.map(p=>`<option value="${p.id}" ${(v?.poId===p.id||poId===p.id)?'selected':''}>${p.poNo} (${p.customer})</option>`).join('')}</select></details>
+    <div id="v-sum"></div>
   </div>
-  <div class="sep"></div>
-  <div class="form-grid">
-    <div class="form-group full"><label>Instructions / Scope of Work</label><textarea id="v-notes" rows="3">${v?.notes||''}</textarea></div>
-  </div></div>
-  <div class="mfoot"><button class="btn btn-s" onclick="CM()">Cancel</button><button class="btn btn-p" onclick="saveVisit('${id||''}')">Save Visit</button></div>`,'wide');
+  <div class="mfoot"><button class="btn btn-s" onclick="CM()">Cancel</button><button class="btn btn-p" onclick="saveVisit('${id||''}')">${v?'Save changes':'Save & notify engineer'}</button></div>`,'wide');
+  vSummary();
 }
 function openEditVisit(id){openAddVisit(id);}
 function openAddVisitFromPO(poId){openAddVisit(null,poId);}
