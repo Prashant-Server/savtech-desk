@@ -34,32 +34,34 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
 (function () {
   var OFFICE = ["owner", "site_incharge", "finance"], ALL = OFFICE.concat(["engineer"]), role = "engineer";
   /* one menu for the whole app. Each entry opens a screen inside Service Reports, Field Ops or the Price Desk; the people using it never see that split. */
-  function R(view) { return { mod: "reports", src: "reports.html", view: view }; }
+  function R(view, panel) { return { mod: "reports", src: "reports.html", view: view, panel: panel || "" }; }
   function F(page) { return { mod: "fieldops", src: "fieldops.html", page: page }; }
-  var LBL = { dashboard: "Field Ops overview", purchase_orders: "Purchase orders", contracts: "Contracts", visits: "Field Ops visits", my_visits: "My Field Ops visits", checkin: "Check-in", reports: "Field Ops reports", quotations: "Quotations", invoices: "Invoices", challans: "Delivery challans", payments: "Payments", gst: "GST tracker", engineers: "Engineers & roles", settings: "Field Ops settings" };
-  var FOP = { office: ["dashboard", "purchase_orders", "contracts", "visits", "reports", "quotations", "invoices", "challans", "payments", "gst", "engineers", "settings"], engineer: ["my_visits", "checkin", "reports"] };
-  function fo(ids, roles) { return ids.map(function (p) { return { id: "fo-" + p, label: LBL[p], roles: roles, t: F(p) }; }); }
+  function it(id, label, roles, t) { return { id: id, label: label, roles: roles, t: t }; }
+  var ENG = ["engineer"], OFF = OFFICE;
   var MENU = [
-    { head: "", items: [{ id: "home", label: "Home", roles: ALL, t: { mod: "home", src: "home.html" } }] },
-    { head: "Work", items: [
-      { id: "visits", label: "Visits & tasks", roles: ALL, t: R("visits") },
-      { id: "newreport", label: "New service report", roles: ALL, t: R("report") },
-      { id: "saved", label: "Saved reports", roles: ALL, t: R("library") },
-      { id: "planner", label: "Planner", roles: ALL, t: R("planner") },
-      { id: "complaints", label: "Complaints", roles: ALL, t: R("complaints") },
-      { id: "contractsR", label: "AMC contracts", roles: ALL, t: R("contracts") },
-      { id: "valves", label: "Valves & QR", roles: ALL, t: R("valves") },
-      { id: "wdash", label: "Reports dashboard", roles: ALL, t: R("dash") }] },
-    { head: "Field Ops", items: fo(FOP.office, OFFICE).concat(fo(FOP.engineer, ["engineer"])) },
+    { head: "", items: [it("home", "Home", ALL, { mod: "home", src: "home.html" }), it("pipeline", "Job pipeline", OFF, F("dashboard"))] },
+    { head: "Visits & tasks", items: [
+      it("visits", "Visits", OFF, F("visits")), it("myvisits", "My visits", ENG, F("my_visits")), it("checkin", "Check-in", ENG, F("checkin")),
+      it("tasks", "Tasks & reminders", ALL, R("visits")), it("planner", "Weekly planner", ALL, R("planner")), it("complaints", "Complaints", ALL, R("complaints"))] },
+    { head: "Reports", items: [
+      it("newreport", "New service report", ALL, R("report")), it("saved", "Saved reports", ALL, R("library")),
+      it("valves", "Valves & QR", ALL, R("valves", "Valve history")), it("amcsum", "Annual AMC summary", ALL, R("valves", "Annual AMC")), it("failure", "Failure analysis", ALL, R("valves", "Failure analysis")),
+      it("wdash", "Reports dashboard", ALL, R("dash")), it("ref", "Fault library", ALL, R("ref"))] },
     { head: "Spares", items: [
-      { id: "prices", label: "Spares Price Desk", roles: OFFICE, t: { mod: "prices", src: "prices.html" } },
-      { id: "catalog", label: "Spares catalogue", roles: ALL, t: R("catalog") },
-      { id: "store", label: "Spares store (stock)", roles: ALL, t: R("store") }] },
-    { head: "Office", items: [
-      { id: "office", label: "Billing, expenses, tenders", roles: OFFICE, t: R("office") },
-      { id: "people", label: "Engineers & instruments", roles: ALL, t: R("people") },
-      { id: "company", label: "Company & sites", roles: OFFICE, t: R("company") },
-      { id: "ref", label: "Fault library", roles: ALL, t: R("ref") }] }
+      it("prices", "Price list", OFF, { mod: "prices", src: "prices.html" }), it("catalog", "Spares catalogue", ALL, R("catalog")), it("store", "Stock", ALL, R("store")),
+      it("sporders", "Spares orders", OFF, R("office", "Spares orders")), it("warranty", "Warranty register", OFF, R("office", "Warranty register"))] },
+    { head: "Billing", items: [
+      it("quotes", "Quotations", OFF, F("quotations")), it("invoices", "Invoices", OFF, F("invoices")), it("challans", "Delivery challans", OFF, F("challans")),
+      it("payments", "Payments", OFF, F("payments")), it("gst", "GST tracker", OFF, F("gst")),
+      it("billing", "Billing & payments log", OFF, R("office", "Billing and payments")), it("deposits", "Bank guarantees & deposits", OFF, R("office", "Bank guarantees")),
+      it("expenses", "Expense claims", OFF, R("office", "Travel and expense"))] },
+    { head: "Contracts", items: [
+      it("pos", "Purchase orders", OFF, F("purchase_orders")), it("contracts", "Contracts", OFF, F("contracts")), it("amc", "AMC schedule", ALL, R("contracts")),
+      it("tenders", "Tender experience", OFF, R("office", "Experience register"))] },
+    { head: "People & setup", items: [
+      it("engineers", "Engineers & roles", OFF, F("engineers")), it("perf", "Engineer performance", ALL, R("people", "Engineer performance")), it("timesheet", "Timesheets", ALL, R("people", "Engineer timesheet")),
+      it("engdocs", "Engineer documents", ALL, R("people", "Engineer documents")), it("instr", "Instruments & calibration", ALL, R("people", "Instruments")),
+      it("company", "Company & sites", OFF, R("company")), it("settings", "Settings", OFF, F("settings"))] }
   ];
   var byId = {}, frames = document.getElementById("frames"), made = {}, cur = "", side = document.getElementById("side");
   var CSS = { reports: ".appbar{display:none!important}", fieldops: "#sidebar{display:none!important}#app{display:block!important}#main{height:100vh}" };
@@ -82,7 +84,14 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
   function activate(f, t, n) {
     n = n || 0; var w = f.contentWindow, ok = false;
     try {
-      if (t.mod === "reports") { var b = w.document.querySelector('.tabs button[data-view="' + t.view + '"]'); if (b && f.__loaded) { b.click(); ok = true; } }
+      if (t.mod === "reports") {
+        var b = w.document.querySelector('.tabs button[data-view="' + t.view + '"]');
+        if (b && f.__loaded) {
+          b.click(); ok = true;
+          var pane = w.document.querySelector('[data-pane="' + t.view + '"]');   /* a screen can be one part of a Service Reports page: show only that part */
+          if (pane) Array.prototype.forEach.call(pane.querySelectorAll("section.panel"), function (p) { var h = p.querySelector("h2"); p.style.display = !t.panel || (h && h.textContent.indexOf(t.panel) >= 0) ? "" : "none"; });
+        }
+      }
       else if (t.mod === "fieldops") { if (f.__loaded && typeof w.navTo === "function" && w.eval("typeof _foReady!=='undefined'&&_foReady&&typeof CU!=='undefined'&&!!CU")) { w.navTo(t.page); ok = true; } }
       else ok = true;
     } catch (e) {}
@@ -99,10 +108,10 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
     if (t.mod === "reports" || t.mod === "fieldops") { if (first) document.getElementById("load").style.display = "flex"; activate(f, t); }
   }
   /* links from other pages and from notifications: #visits, #reports, #fieldops, #prices, #home ... */
-  var ALIAS = { reports: "newreport", fieldops: "fo-dashboard" };
+  var ALIAS = { reports: "newreport", fieldops: "pipeline" };
   function route() {
     var h = location.hash.replace(/^#/, ""); h = ALIAS[h] || h;
-    if (role === "engineer" && h === "fo-dashboard") h = "fo-my_visits";
+    if (role === "engineer" && (h === "pipeline" || h === "visits")) h = "myvisits";
     if (byId[h]) return open(h);
     var last = ""; try { last = localStorage.getItem("srm-last-mod") || ""; } catch (e) {}
     open(byId[last] ? last : "home");
