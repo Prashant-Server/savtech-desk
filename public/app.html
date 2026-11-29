@@ -23,6 +23,7 @@ body{display:flex;flex-direction:column;font:14px system-ui,-apple-system,Segoe 
 <script>
 (function () {
   var MODS = [
+    { id: "home", label: "Home", src: "home.html", roles: ["owner", "site_incharge", "finance", "engineer"] },
     { id: "reports", label: "Service Reports", src: "reports.html", roles: ["owner", "site_incharge", "finance", "engineer"] },
     { id: "fieldops", label: "Field Ops", src: "fieldops.html", roles: ["owner", "site_incharge", "finance", "engineer"] },
     { id: "prices", label: "Spares Price Desk", src: "prices.html", roles: ["owner", "site_incharge", "finance"] }
@@ -39,9 +40,9 @@ body{display:flex;flex-direction:column;font:14px system-ui,-apple-system,Segoe 
   function route() {
     var h = location.hash.replace(/^#/, "");
     if (h === "visits") return show("reports", "#visits");
-    if (/^(reports|fieldops|prices)$/.test(h)) return show(h);
+    if (/^(home|reports|fieldops|prices)$/.test(h)) return show(h);
     var last = ""; try { last = localStorage.getItem("srm-last-mod") || ""; } catch (e) {}
-    show(last || (role === "engineer" ? "reports" : "fieldops"));
+    show(last || "home");
   }
   window.addEventListener("hashchange", route);
   window.__srm.profile().then(function (p) {

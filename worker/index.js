@@ -36,6 +36,8 @@ async function init(db) {
     db.prepare("CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS attempts (email TEXT PRIMARY KEY, n INTEGER NOT NULL, first_ms INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS docs (path TEXT PRIMARY KEY, coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}', updated INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, owner_id TEXT, updated_by TEXT, rev INTEGER NOT NULL DEFAULT 0, server_ms INTEGER NOT NULL DEFAULT 0)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS doc_history (hid INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL, coll TEXT NOT NULL, data TEXT NOT NULL, updated INTEGER, deleted INTEGER, by_user TEXT, saved_ms INTEGER NOT NULL)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS hist_path ON doc_history (path, hid)"),
     db.prepare("CREATE INDEX IF NOT EXISTS docs_coll_updated ON docs (coll, updated)"),
     db.prepare("CREATE INDEX IF NOT EXISTS docs_server ON docs (server_ms)"),
     db.prepare("CREATE INDEX IF NOT EXISTS docs_rev ON docs (rev)"),
@@ -163,6 +165,20 @@ async function auth(db, req, url, path) {
     await db.batch([db.prepare("UPDATE users SET pw=? WHERE id=?").bind(await hashPw(pw), me.id), db.prepare("DELETE FROM sessions WHERE user_id=?").bind(me.id)]);
     return json({ id: me.id, email: me.email });
   }
+  /* owner only: earlier versions of any record, and putting one back */
+  if (path === "/auth/v1/admin/history" || path === "/auth/v1/admin/restore") {
+    if (!me.active || me.role !== "owner") return err(403, "Only the owner can do this.");
+    if (path === "/auth/v1/admin/history" && req.method === "GET") {
+      const coll = url.searchParams.get("coll");
+      const r = await db.prepare("SELECT h.hid,h.path,h.coll,h.data,h.saved_ms,h.deleted,u.name AS by FROM doc_history h LEFT JOIN users u ON u.id=h.by_user" + (coll ? " WHERE h.coll=?" : "") + " ORDER BY h.hid DESC LIMIT 100").bind(...(coll ? [coll] : [])).all();
+      return json(r.results.map((x) => ({ hid: x.hid, path: x.path, coll: x.coll, saved: x.saved_ms, by: x.by || "", deleted: !!x.deleted, preview: String(x.data).slice(0, 160) })));
+    }
+    if (path === "/auth/v1/admin/restore" && req.method === "POST") {
+      const h = await db.prepare("SELECT path,data,updated FROM doc_history WHERE hid=?").bind(Number(body.hid) || 0).first(); if (!h) return err(404, "Version not found");
+      const now = Date.now(); await db.batch(putStmts(db, h.path, h.data, now, false, me.id, now)); return json({ ok: true, path: h.path });
+    }
+    return err(404, "Not found");
+  }
   /* owner only: manage logins */
   if (path.startsWith("/auth/v1/admin/users")) {
     if (!me.active || me.role !== "owner") return err(403, "Only the owner can do this.");
@@ -202,15 +218,115 @@ const ORDER = { path: "path", id: "id", updated: "updated", rev: "rev", server_a
 const outDoc = (r) => ({ path: r.path, id: r.id, data: r.data, updated: r.updated, rev: r.rev, server_at: new Date(r.server_ms).toISOString(), deleted: !!r.deleted });
 
 
-/* Field Ops visits are mirrored into the Service Reports "Visits & tasks" list, so each engineer sees all their visits in one place. */
-const VSTATUS = { Completed: "Done", Cancelled: "Cancelled" };
-async function mirrorVisit(db, id, data, deleted, now, uid) {
-  let v = {}; try { v = JSON.parse(data); } catch (e) {}
-  let who = ""; if (v.engineerId) { const u = await db.prepare("SELECT name FROM users WHERE id=?").bind(v.engineerId).first(); who = u ? u.name : ""; }
-  const m = { id: "fo_" + id, site: v.location || v.customer || "", date: v.visitDate || "", purpose: v.contractType || "Field Ops visit", who,
-    note: ["Field Ops " + (v.visitNo || ""), v.customer, v.notes].filter((x) => x && String(x).trim()).join(" · "), status: VSTATUS[v.status] || "Planned", added: new Date(now).toISOString().slice(0, 10), fo: true, updated: now };
-  return db.prepare("INSERT INTO docs (path,coll,id,data,updated,deleted,owner_id,updated_by,rev,server_ms) VALUES (?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(rev),0)+1 FROM docs),?) ON CONFLICT(path) DO UPDATE SET data=excluded.data, updated=excluded.updated, deleted=excluded.deleted, updated_by=excluded.updated_by, rev=excluded.rev, server_ms=excluded.server_ms")
-    .bind("visits/fo_" + id, "visits", "fo_" + id, JSON.stringify(m), now, deleted ? 1 : 0, uid, uid, now);
+/* ---------- never lose a record: every change keeps the previous version ---------- */
+const UPSERT = "INSERT INTO docs (path,coll,id,data,updated,deleted,owner_id,updated_by,rev,server_ms) VALUES (?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(rev),0)+1 FROM docs),?) ON CONFLICT(path) DO UPDATE SET data=excluded.data, updated=excluded.updated, deleted=excluded.deleted, updated_by=excluded.updated_by, rev=excluded.rev, server_ms=excluded.server_ms";
+function putStmts(db, path, data, updated, deleted, uid, now) {
+  const i = path.indexOf("/"), coll = path.slice(0, i), id = path.slice(i + 1);
+  return [
+    db.prepare("INSERT INTO doc_history (path,coll,data,updated,deleted,by_user,saved_ms) SELECT path,coll,data,updated,deleted,updated_by,? FROM docs WHERE path=? AND (data<>? OR deleted<>?)").bind(now, path, data, deleted ? 1 : 0),
+    db.prepare("DELETE FROM doc_history WHERE path=? AND hid NOT IN (SELECT hid FROM doc_history WHERE path=? ORDER BY hid DESC LIMIT 25)").bind(path, path),
+    db.prepare(UPSERT).bind(path, coll, id, data, updated, deleted ? 1 : 0, uid, uid, now),
+  ];
+}
+async function getDoc(db, path) {
+  const r = await db.prepare("SELECT data,deleted FROM docs WHERE path=?").bind(path).first();
+  if (!r) return null; try { return { d: JSON.parse(r.data), deleted: !!r.deleted }; } catch (e) { return null; }
+}
+
+/* ---------- one visit list: Field Ops visits and Service Reports visits stay in step, both ways ----------
+   A visit made in Field Ops (fo_visits/X) has a twin in Service Reports (visits/fo_X); a visit planned in Service Reports (visits/Y)
+   has a twin in Field Ops (fo_visits/rp_Y). Only fields that actually changed on one side are carried to the other, so a person's
+   own edit on the other side is never wiped by an unrelated change. Older versions stay in the history. */
+const NOT_BILLABLE = ["Meeting / office work", "Other"];
+const norm = (x) => String(x || "").trim().toLowerCase();
+const repPurpose = (ct) => (ct === "AMC" || ct === "CAMC" ? "AMC visit" : "Other");
+const foCtype = (p) => (p === "AMC visit" ? "AMC" : "One-Time");
+const toRepStatus = (st) => (st === "Completed" ? "Done" : st === "Cancelled" ? "Cancelled" : "Planned");
+const toFoStatus = (st, cur) => (st === "Done" ? "Completed" : st === "Cancelled" ? "Cancelled" : (cur === "Completed" || cur === "Cancelled" || !cur ? "Scheduled" : cur));
+async function nameOf(db, uid) { if (!uid) return ""; const u = await db.prepare("SELECT name FROM users WHERE id=?").bind(uid).first(); return u ? u.name : ""; }
+async function idOf(db, name) { if (!norm(name)) return ""; const u = await db.prepare("SELECT id FROM users WHERE lower(name)=? AND active=1").bind(norm(name)).first(); return u ? u.id : ""; }
+async function clientOf(db, site) {
+  if (!norm(site)) return "";
+  const r = await db.prepare("SELECT data FROM docs WHERE coll='sites' AND deleted=0").all();
+  for (const x of r.results) { try { const d = JSON.parse(x.data); if (norm(d.location) === norm(site)) return d.client || ""; } catch (e) {} }
+  return "";
+}
+/* the Reports-side view of a Field Ops visit, and the Field Ops-side view of a Reports visit */
+async function repViewOfFo(db, f) {
+  return { site: f.location || f.customer || "", date: f.visitDate || "", purpose: repPurpose(f.contractType), who: await nameOf(db, f.engineerId), status: toRepStatus(f.status),
+    note: ["Field Ops " + (f.visitNo || ""), f.customer, f.notes].filter((x) => x && String(x).trim()).join(" · ") };
+}
+async function foViewOfRep(db, r, cur) {
+  return { location: r.site || "", customer: (cur && cur.customer) || (await clientOf(db, r.site)) || r.site || "", visitDate: r.date || "", contractType: foCtype(r.purpose),
+    engineerId: await idOf(db, r.who), status: toFoStatus(r.status, cur && cur.status), notes: r.note || "" };
+}
+/* carry over only what changed on the source since the twin was last updated */
+function carry(twin, view, last) {
+  const out = { ...twin }; let any = false;
+  for (const k of Object.keys(view)) { if (!last || view[k] !== last[k] || !(k in twin)) { if (out[k] !== view[k]) any = true; out[k] = view[k]; } }
+  return { out, any };
+}
+/* what did the person change on the twin, compared with what we last put there? */
+const edited = (twin, last) => Object.keys(last || {}).filter((k) => twin[k] !== last[k]);
+
+async function syncVisits(db, coll, id, data, deleted, uid, now) {
+  const stmts = []; let incoming; try { incoming = JSON.parse(data); } catch (e) { return { handled: false, stmts }; }
+  if (coll === "fo_visits" && !id.startsWith("rp_")) {                      // Field Ops master -> its Reports twin
+    const twinPath = "visits/fo_" + id, ex = await getDoc(db, twinPath), view = await repViewOfFo(db, incoming);
+    const base = ex ? ex.d : { id: "fo_" + id, added: new Date(now).toISOString().slice(0, 10), fo: true };
+    const { out } = carry(base, view, ex && ex.d._src); out._src = view; out.updated = now + 1; out.fo = true; out.id = "fo_" + id;
+    stmts.push(...putStmts(db, twinPath, JSON.stringify(out), now + 1, deleted, uid, now + 1)); return { handled: false, stmts };
+  }
+  if (coll === "visits" && id.startsWith("fo_")) {                          // person edited the Reports twin -> carry to the Field Ops master
+    const X = id.slice(3), mp = "fo_visits/" + X, m = await getDoc(db, mp), ex = await getDoc(db, "visits/" + id);
+    if (!m) return { handled: false, stmts };
+    const last = ex && ex.d._src || {}, ch = edited(incoming, last), f = { ...m.d };
+    for (const k of ch) {
+      if (k === "site") f.location = incoming.site; else if (k === "date") f.visitDate = incoming.date;
+      else if (k === "who") { const eid = await idOf(db, incoming.who); if (eid || !norm(incoming.who)) f.engineerId = eid; }
+      else if (k === "status") f.status = toFoStatus(incoming.status, f.status);
+    }
+    const view = await repViewOfFo(db, f), out = { ...incoming, _src: view, updated: now + 1, fo: true, id };
+    for (const k of Object.keys(view)) if (!ch.includes(k)) out[k] = view[k]; else out[k] = incoming[k];
+    stmts.push(...putStmts(db, mp, JSON.stringify(f), now, !!m.deleted, uid, now));
+    stmts.push(...putStmts(db, "visits/" + id, JSON.stringify({ ...out, _src: await repViewOfFo(db, f) }), now + 1, deleted, uid, now + 1));
+    return { handled: true, stmts };
+  }
+  if (coll === "visits") {                                                  // Reports master -> its Field Ops twin
+    if (NOT_BILLABLE.includes(incoming.purpose)) return { handled: false, stmts };
+    const twinPath = "fo_visits/rp_" + id, ex = await getDoc(db, twinPath), view = await foViewOfRep(db, incoming, ex && ex.d);
+    const base = ex ? ex.d : { id: "rp_" + id, visitNo: "SR-" + id.slice(-5).toUpperCase(), poId: "", engineerId: "" };
+    const { out } = carry(base, view, ex && ex.d._src); out._src = view; out.id = "rp_" + id; out.updated = now + 1;
+    stmts.push(...putStmts(db, twinPath, JSON.stringify(out), now + 1, deleted, uid, now + 1)); return { handled: false, stmts };
+  }
+  if (coll === "fo_visits" && id.startsWith("rp_")) {                       // person edited the Field Ops twin -> carry to the Reports master
+    const Y = id.slice(3), mp = "visits/" + Y, m = await getDoc(db, mp), ex = await getDoc(db, "fo_visits/" + id);
+    if (!m) return { handled: false, stmts };
+    const last = ex && ex.d._src || {}, ch = edited(incoming, last), r = { ...m.d };
+    for (const k of ch) {
+      if (k === "location") r.site = incoming.location; else if (k === "visitDate") r.date = incoming.visitDate;
+      else if (k === "engineerId") r.who = (await nameOf(db, incoming.engineerId)) || r.who;
+      else if (k === "status") r.status = toRepStatus(incoming.status); else if (k === "notes") r.note = incoming.notes;
+    }
+    const view = await foViewOfRep(db, r, incoming), out = { ...incoming };
+    for (const k of Object.keys(view)) if (!ch.includes(k)) out[k] = view[k];
+    out._src = await foViewOfRep(db, r, out); out.updated = now + 1;
+    stmts.push(...putStmts(db, mp, JSON.stringify(r), now, !!m.deleted, uid, now));
+    stmts.push(...putStmts(db, "fo_visits/" + id, JSON.stringify(out), now + 1, deleted, uid, now + 1));
+    return { handled: true, stmts };
+  }
+  return { handled: false, stmts };
+}
+/* first run only: give every visit that already exists a twin */
+let backfilled = false;
+async function backfill(db) {
+  if (backfilled) return; const done = await db.prepare("SELECT v FROM meta WHERE k='visit_sync_v1'").first(); if (done) { backfilled = true; return; }
+  const rows = (await db.prepare("SELECT path,coll,id,data,deleted FROM docs WHERE coll IN ('fo_visits','visits') AND deleted=0").all()).results, now = Date.now();
+  for (const r of rows) {
+    if ((r.coll === "fo_visits" && r.id.startsWith("rp_")) || (r.coll === "visits" && r.id.startsWith("fo_"))) continue;
+    const x = await syncVisits(db, r.coll, r.id, r.data, !!r.deleted, "system", now); if (x.stmts.length) await db.batch(x.stmts);
+  }
+  await db.prepare("INSERT OR REPLACE INTO meta (k,v) VALUES ('visit_sync_v1','1')").run(); backfilled = true;
 }
 
 async function rest(db, req, url, path) {
@@ -240,10 +356,10 @@ async function rest(db, req, url, path) {
         const coll = path.slice(0, i), id = path.slice(i + 1), data = typeof r.data === "string" ? r.data : JSON.stringify(r.data || {});
         if (data.length > 1500000) return err(413, "Record too large");
         if (!(await collOk(db, me, coll, true))) return err(403, "Not allowed");
-        const now = Date.now();
-        st.push(db.prepare("INSERT INTO docs (path,coll,id,data,updated,deleted,owner_id,updated_by,rev,server_ms) VALUES (?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(rev),0)+1 FROM docs),?) ON CONFLICT(path) DO UPDATE SET data=excluded.data, updated=excluded.updated, deleted=excluded.deleted, updated_by=excluded.updated_by, rev=excluded.rev, server_ms=excluded.server_ms")
-          .bind(path, coll, id, data, Math.round(Number(r.updated)) || now, r.deleted ? 1 : 0, me.id, me.id, now));
-        if (coll === "fo_visits") st.push(await mirrorVisit(db, id, data, !!r.deleted, now + 1, me.id));
+        const now = Date.now(), upd = Math.round(Number(r.updated)) || now;
+        const sy = (coll === "fo_visits" || coll === "visits") ? await syncVisits(db, coll, id, data, !!r.deleted, me.id, now) : { handled: false, stmts: [] };
+        if (!sy.handled) st.push(...putStmts(db, path, data, upd, !!r.deleted, me.id, now));
+        st.push(...sy.stmts);
       }
       if (st.length) await db.batch(st);
       return none(201);
@@ -253,9 +369,14 @@ async function rest(db, req, url, path) {
       if (!p || p.op !== "eq") return err(400, "path required");
       const row = await db.prepare("SELECT coll FROM docs WHERE path=?").bind(p.val).first(); if (!row) return none();
       if (!(await collOk(db, me, row.coll, true))) return err(403, "Not allowed");
-      const now = Date.now();
-      await db.prepare("UPDATE docs SET deleted=?, updated=?, updated_by=?, rev=(SELECT COALESCE(MAX(rev),0)+1 FROM docs), server_ms=? WHERE path=?").bind(body.deleted ? 1 : 0, Math.round(Number(body.updated)) || now, me.id, now, p.val).run();
-      if (row.coll === "fo_visits") { const cur = await db.prepare("SELECT id,data,deleted FROM docs WHERE path=?").bind(p.val).first(); if (cur) await (await mirrorVisit(db, cur.id, cur.data, !!cur.deleted, now + 1, me.id)).run(); }
+      const now = Date.now(), cur = await db.prepare("SELECT data FROM docs WHERE path=?").bind(p.val).first(), del = !!body.deleted;
+      const st = putStmts(db, p.val, cur.data, Math.round(Number(body.updated)) || now, del, me.id, now);
+      const i = p.val.indexOf("/"), id = p.val.slice(i + 1);
+      if (row.coll === "fo_visits" || row.coll === "visits") {
+        let twin = ""; if (row.coll === "fo_visits") twin = id.startsWith("rp_") ? "visits/" + id.slice(3) : "visits/fo_" + id; else twin = id.startsWith("fo_") ? "fo_visits/" + id.slice(3) : "fo_visits/rp_" + id;
+        const t2 = await getDoc(db, twin); if (t2) st.push(...putStmts(db, twin, JSON.stringify(t2.d), now, del, me.id, now + 1));
+      }
+      await db.batch(st);
       return none();
     }
     return err(405, "Method not allowed");
@@ -315,6 +436,7 @@ export default {
     if (!env.DB) return err(500, "Database is not connected to this Worker. See README.");
     try {
       await init(env.DB);
+      await backfill(env.DB);
       if (path.startsWith("/auth/v1/")) return await auth(env.DB, req, url, path);
       if (path.startsWith("/rest/v1/")) return await rest(env.DB, req, url, path);
       if (path.startsWith("/functions/v1/")) return json({ error: { code: "no_key", message: "AI reading is not switched on." } }, 404);

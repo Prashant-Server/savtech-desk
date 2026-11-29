@@ -22,6 +22,8 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;
 <div><button id="add">Add login</button></div></div></div>
 <div class="msg" id="msg" role="status"></div>
 <div class="c"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+<h1 style="margin-top:22px">Change history</h1><p class="s">Every save keeps the earlier version. If something was changed or deleted by mistake, put the old version back here.</p>
+<div class="c"><table><thead><tr><th>When</th><th>Where</th><th>By</th><th>Earlier version</th><th></th></tr></thead><tbody id="hist"></tbody></table></div>
 </div>
 <script src="config.js"></script><script src="core.js"></script>
 <script>
@@ -54,6 +56,18 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;
     say("");
     call("POST", "", { name: $("nn").value, email: $("ne").value, password: $("np").value, role: $("nr").value }).then(function () { say("Login added. Give them the email and password.", true); $("nn").value = $("ne").value = $("np").value = ""; load(); }, function (e) { say(e.message); });
   };
-  load();
+  function hist() {
+    window.__srm.token().then(function (t) { return fetch(window.__srm.C.url + "/auth/v1/admin/history", { headers: window.__srm.hdr(t) }); }).then(function (r) { return r.ok ? r.json() : []; }).then(function (a) {
+      var tb = $("hist"); tb.textContent = "";
+      a.forEach(function (x) {
+        var tr = el("tr"); tr.appendChild(el("td", new Date(x.saved).toLocaleString())); tr.appendChild(el("td", x.path)); tr.appendChild(el("td", x.by || "-"));
+        var pv = el("td", x.preview); pv.style.cssText = "max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:#5a6280"; tr.appendChild(pv);
+        var td = el("td"), b = el("button", "Put back"); b.className = "o";
+        b.onclick = function () { if (!confirm("Put this earlier version of " + x.path + " back?")) return; window.__srm.token().then(function (t) { return fetch(window.__srm.C.url + "/auth/v1/admin/restore", { method: "POST", headers: window.__srm.hdr(t), body: JSON.stringify({ hid: x.hid }) }); }).then(function (r) { say(r.ok ? "Put back. Everyone sees it within a few seconds." : "Could not put it back.", r.ok); hist(); }); };
+        td.appendChild(b); tr.appendChild(td); tb.appendChild(tr);
+      });
+    }).catch(function () {});
+  }
+  load(); hist();
 })();
 </script></body></html>
