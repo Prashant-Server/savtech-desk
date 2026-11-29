@@ -429,7 +429,7 @@ async function hkdf(salt, ikm, info, len) {
 }
 const cat = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
 /* RFC 8291 (aes128gcm) */
-export async function encryptPush(text, p256dhB64u, authB64u) {
+async function encryptPush(text, p256dhB64u, authB64u) {
   const ua = unb64u(p256dhB64u), auth = unb64u(authB64u), salt = crypto.getRandomValues(new Uint8Array(16));
   const as = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
   const asPub = new Uint8Array(await crypto.subtle.exportKey("raw", as.publicKey));
