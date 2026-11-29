@@ -36,7 +36,9 @@
       upi: s.upi || "", signatory: s.signatory || "Authorised Signatory", gst: N(s.gst) || 18
     };
   }
-  function logoSrc() { try { var u = typeof _logoURI === "function" ? _logoURI() : ""; if (u) return u; } catch (e) {} try { return new URL("logo.png", location.href).href; } catch (e) { return ""; } }
+  var LOGO = "";   /* the Savtech logo is turned into data once, so it is inside every document and prints even offline */
+  function loadLogo() { try { fetch(new URL("logo.png", location.href).href).then(function (r) { return r.blob(); }).then(function (b) { var fr = new FileReader(); fr.onload = function () { LOGO = String(fr.result || ""); }; fr.readAsDataURL(b); }).catch(function () {}); } catch (e) {} }
+  function logoSrc() { if (LOGO) return LOGO; try { var u = typeof _logoURI === "function" ? _logoURI() : ""; if (u) return u; } catch (e) {} try { return new URL("logo.png", location.href).href; } catch (e) { return ""; } }
   function qrSvg(text, px) { try { var q = qrcode(0, "M"); q.addData(text); q.make(); return q.createSvgTag({ cellSize: Math.max(2, Math.round(px / q.getModuleCount())), margin: 0, scalable: true }); } catch (e) { return ""; } }
 
   var CSS = "*{box-sizing:border-box;margin:0;padding:0}html{-webkit-print-color-adjust:exact;print-color-adjust:exact}" +
@@ -46,6 +48,8 @@
     ".bar button{border:0;border-radius:8px;padding:8px 16px;font-weight:700;cursor:pointer;font-size:13px}.bar .p{background:" + RED + ";color:#fff}.bar .s{background:#fff;color:" + NAVY + "}" +
     ".sheet{position:relative;max-width:794px;margin:14px auto;background:#fff;padding:26px 30px 24px;box-shadow:0 4px 24px rgba(20,48,107,.15);overflow:hidden}" +
     "@media print{body{background:#fff;font-size:10.5px}.hd{padding-bottom:9px}.ti .t{font-size:22px}.ft{margin-top:8px;padding-top:6px}.terms,.words,.two{margin-bottom:9px}.it td{padding:5px 8px}.sig div{min-height:62px}.bar{display:none}.sheet{margin:0;box-shadow:none;max-width:none;padding:0}.stamp{top:300px}}" +
+    ".wm{position:absolute;left:50%;top:52%;width:430px;height:170px;transform:translate(-50%,-50%);background-repeat:no-repeat;background-position:center;background-size:contain;opacity:.045;pointer-events:none}.sheet>*{position:relative}.sheet>.wm{position:absolute}" +
+    ".vq{display:flex;gap:10px;align-items:center;justify-content:flex-end;margin-top:10px;font-size:9px;color:#8a93ad}.vq svg{width:58px;height:58px}" +
     ".stamp{position:absolute;right:60px;top:430px;transform:rotate(-14deg);border:4px solid;border-radius:10px;padding:2px 20px;font-size:34px;font-weight:900;letter-spacing:4px;opacity:.16;pointer-events:none;text-transform:uppercase}" +
     ".hd{display:flex;justify-content:space-between;gap:20px;align-items:flex-start;padding-bottom:14px;border-bottom:3px solid " + NAVY + ";position:relative}" +
     ".hd:after{content:'';position:absolute;left:0;bottom:-3px;width:90px;height:3px;background:" + RED + "}" +
@@ -78,7 +82,7 @@
   function page(title, body, stamp) {
     return "<!DOCTYPE html><html><head><meta charset='utf-8'><title>" + E(title) + "</title><style>" + CSS + "</style></head><body>" +
       "<div class='bar'><span>" + E(title) + "</span><button class='p' onclick='window.print()'>Print / Save as PDF</button><button class='s' onclick='window.close()'>Close</button></div>" +
-      "<div class='sheet'>" + (stamp ? "<div class='stamp' style='color:" + stamp[1] + ";border-color:" + stamp[1] + "'>" + E(stamp[0]) + "</div>" : "") + body + "</div></body></html>";
+      "<div class='sheet'><div class='wm' style=\"background-image:url('" + logoSrc() + "')\"></div>" + (stamp ? "<div class='stamp' style='color:" + stamp[1] + ";border-color:" + stamp[1] + "'>" + E(stamp[0]) + "</div>" : "") + body + "</div></body></html>";
   }
   function head(co, title, sub) {
     return "<div class='hd'><div class='co'><img src='" + E(logoSrc()) + "' alt=''><div><div class='n'>" + E(co.name) + "</div><div class='a'>" + E(co.addr) + "<br><b>GSTIN</b> " + E(co.gstin) + " &nbsp;·&nbsp; <b>PAN</b> " + E(co.pan) +
@@ -87,6 +91,7 @@
   }
   function meta(cells) { return "<div class='meta' style='grid-template-columns:repeat(" + Math.min(cells.length, 4) + ",1fr)'>" + cells.map(function (c) { return "<div><div class='l'>" + E(c[0]) + "</div><div class='v'>" + E(c[1] || "—") + "</div></div>"; }).join("") + "</div>"; }
   function party(label, name, lines) { return "<div class='card'><div class='l'>" + E(label) + "</div><div class='nm'>" + E(name || "—") + "</div><div class='tx'>" + lines.filter(Boolean).join("<br>") + "</div></div>"; }
+  function verifyQ(txt) { var q = qrSvg(txt, 58); return q ? "<div class='vq'><span>Document code<br><b style='color:#5b6685'>" + E(txt.split('|').slice(0, 2).join(' · ')) + "</b><br>Scan to read the document details</span>" + q + "</div>" : ""; }
   function footer(co, extra) { return "<div class='ft'>" + (extra ? extra + "<br>" : "") + E(co.name) + " · " + E(co.addr) + " · GSTIN " + E(co.gstin) + "</div>"; }
   function sigBoxes(co, a, b, c) { return "<div class='sig'><div><span>" + E(a) + "</span><i><b>" + E(co.name) + "</b><br>" + E(co.signatory) + "</i></div><div><span>" + E(b) + "</span><i>Name &amp; signature</i></div><div><span>" + E(c) + "</span><i>Sign, stamp &amp; date</i></div></div>"; }
 
@@ -118,7 +123,7 @@
       (cons.length ? "<div class='card' style='margin-bottom:10px'><div class='l'>Already used at site (for the invoice, not charged here)</div><div class='tx'>" + cons.map(function (c) { return E(c.description) + " × " + N(c.qty || 1); }).join(" · ") + "</div></div>" : "") + "</div>" +
       "<div class='tot'><div class='row'><span>Subtotal</span><span>" + inr(sub) + "</span></div>" + tax + "<div class='row g'><span>Total (incl. GST)</span><span>" + inr(total) + "</span></div></div></div>" +
       "<div class='terms'><h4>Terms &amp; conditions</h4><ol>" + terms.map(function (t) { return "<li>" + E(t) + "</li>"; }).join("") + "</ol></div>" +
-      sigBoxes(co, "For " + co.name, "Prepared by", "Customer acceptance") + footer(co, "Thank you for the opportunity. For any query call " + E(co.ph[0]) + " or write to " + E(co.email[0]));
+      sigBoxes(co, "For " + co.name, "Prepared by", "Customer acceptance") + verifyQ("QUOTATION|" + (q.quotNo || "") + "|" + dmy(q.quotDate) + "|" + (q.customer || "") + "|INR " + total.toFixed(2) + "|" + co.name) + footer(co, "Thank you for the opportunity. For any query call " + E(co.ph[0]) + " or write to " + E(co.email[0]));
     var st = q.orderReceived ? ["Order received", "#176b34"] : q.status === "draft" ? ["Draft", "#8a93ad"] : q.status === "invoiced" ? ["Invoiced", "#176b34"] : null;
     return page((q.quotNo || "Quotation") + " · Quotation", body, st);
   }
@@ -165,7 +170,7 @@
       (pays.length ? "<h4>Payments received</h4><table class='it' style='margin-bottom:12px'><thead><tr><th>Date</th><th>Mode</th><th>Reference</th><th class='r'>Amount</th><th class='r'>TDS</th></tr></thead><tbody>" + payRows + "</tbody></table>" : "") +
       "<div class='terms'><h4>Terms</h4><ol><li>Payment is due by " + dmy(inv.dueDate) + ". Please quote invoice no. " + E(inv.invoiceNo) + " with every payment.</li><li>Interest may be charged on amounts overdue beyond the agreed credit period.</li><li>Goods once supplied are not returnable except for manufacturing defects. Disputes are subject to Faridabad jurisdiction.</li>" + (inv.notes ? "<li>" + E(inv.notes) + "</li>" : "") + "</ol></div>" +
       "<div class='sig' style='grid-template-columns:1.4fr 1fr'><div><span>For " + E(co.name) + "</span><i><b>" + E(co.name) + "</b><br>" + E(co.signatory) + "</i></div><div><span>Received by</span><i>Sign, stamp &amp; date</i></div></div>" +
-      footer(co, "This is a computer-generated invoice. E. &amp; O. E. · For any query call " + E(co.ph[0]) + " or write to " + E(co.email[0]));
+      verifyQ("TAX INVOICE|" + (inv.invoiceNo || "") + "|" + dmy(inv.invoiceDate) + "|" + (inv.customer || "") + "|INR " + payable.toFixed(2) + "|" + co.name) + footer(co, "This is a computer-generated invoice. E. &amp; O. E. · For any query call " + E(co.ph[0]) + " or write to " + E(co.email[0]));
     var st = status === "paid" ? ["Paid", "#1b9e4b"] : overdue ? ["Overdue", RED] : status === "partial" ? ["Part paid", "#d9822b"] : null;
     return page((inv.invoiceNo || "Invoice") + " · Tax Invoice", body, st);
   }
@@ -188,7 +193,7 @@
       "<div class='terms'><h4>Declaration</h4><ol>" + (sale ? "<li>Goods are supplied against the order / PO quoted above. The tax invoice follows separately.</li>" : "<li>These goods are sent for “" + E(c.purpose || "") + "” and are not sold. No sale takes place on this challan.</li>") +
       (ret ? "<li>The goods remain the property of " + E(co.name) + " / the owner and are to be returned or reported on after the work.</li>" : "") +
       "<li>Please check the goods at the time of delivery and note any shortage or damage on this challan before signing.</li></ol></div>" +
-      sigBoxes(co, "Prepared & dispatched by", "Driver / transporter", "Receiver (goods received in good order)") + footer(co, "Delivery challan · not a tax invoice");
+      sigBoxes(co, "Prepared & dispatched by", "Driver / transporter", "Receiver (goods received in good order)") + verifyQ("DELIVERY CHALLAN|" + (c.challanNo || "") + "|" + dmy(c.challanDate) + "|" + (c.customer || "") + "|Qty " + totalQty + "|" + co.name) + footer(co, "Delivery challan · not a tax invoice");
     return page((c.challanNo || "Challan") + " · Delivery Challan", body, st);
   }
 
@@ -198,6 +203,7 @@
     window.genQuotDoc = function (id) { try { return genQuot(id); } catch (e) { console.error(e); return oq ? oq(id) : null; } };
     window.genInvDoc = function (id) { try { return genInv(id); } catch (e) { console.error(e); return oi ? oi(id) : null; } };
     window.genChallanDoc = function (id) { try { return genChal(id); } catch (e) { console.error(e); return oc ? oc(id) : null; } };
+    loadLogo();
     window.__docsX = { words: words, intra: intra };
   }
   if (document.readyState === "complete") install(); else window.addEventListener("load", install);
