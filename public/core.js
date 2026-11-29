@@ -230,6 +230,7 @@
     if ((!who && !uid) || !C.vapidPublic) return Promise.resolve({ skipped: true });
     return fnCall("notify", { who: who || "", uid: uid || "", title: title, body: body, url: url || "app.html#visits" }).then(function (r) { return r.json().catch(function () { return {}; }); }).catch(function () { return { error: true }; });
   };
+  var vapidP = fetch(C.url + "/auth/v1/vapid").then(function (r) { return r.json(); }).then(function (j) { if (j && j.key) C.vapidPublic = j.key; }).catch(function () {});
   window.__srmEnv = { hosted: true, embed: EMBED };
   window.__srm = { C: C, session: function () { return S; }, token: token, rest: rest, enc: enc, fail: fail, DB: DB, profile: profile, signOut: signOut, hdr: hdr };
 
@@ -246,7 +247,8 @@
   /* ---------- top bar ---------- */
   function mk(tag, css, t) { var e = document.createElement(tag); if (css) e.style.cssText = css; if (t) e.textContent = t; return e; }
   function btn(t, fn) { var b = mk("button", "", t); b.className = "btn small"; b.type = "button"; b.onclick = fn; return b; }
-  document.addEventListener("DOMContentLoaded", function () {
+  document.addEventListener("DOMContentLoaded", function () { vapidP.then(buildBar); });
+  function buildBar() {
     document.querySelectorAll('link[href*="fonts.g"]').forEach(function (l) { l.remove(); });
     if (EMBED || C.offline) return;
     var bar = mk("div", "display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:6px 12px;font-size:12.5px;border-bottom:1px solid var(--line,#d8dce6);background:var(--surface,#f4f6fb)");
@@ -266,5 +268,5 @@
     profile().then(function (p) { if (p.name) who.textContent = "Signed in as " + p.name + (p.role === "owner" ? " (owner)" : ""); if (p.role === "owner") { var ad = btn("Manage logins", function () { window.open("admin.html", "_blank"); }); bar.insertBefore(ad, bar.lastChild); } });
     if (pushOK()) { setN(); if (Notification.permission === "granted") subscribePush(false).catch(function () {}); }
     if ("serviceWorker" in navigator) swReg().catch(function () {});
-  });
+  }
 })();

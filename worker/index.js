@@ -34,6 +34,8 @@ async function init(db) {
     db.prepare("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)"),
     db.prepare("CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL DEFAULT '', role TEXT NOT NULL DEFAULT 'engineer', active INTEGER NOT NULL DEFAULT 1, pw TEXT NOT NULL, created_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires INTEGER NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, user_id TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, ua TEXT, created_at INTEGER NOT NULL)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS push_user ON push_subs (user_id)"),
     db.prepare("CREATE TABLE IF NOT EXISTS attempts (email TEXT PRIMARY KEY, n INTEGER NOT NULL, first_ms INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS docs (path TEXT PRIMARY KEY, coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}', updated INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, owner_id TEXT, updated_by TEXT, rev INTEGER NOT NULL DEFAULT 0, server_ms INTEGER NOT NULL DEFAULT 0)"),
     db.prepare("CREATE TABLE IF NOT EXISTS doc_history (hid INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL, coll TEXT NOT NULL, data TEXT NOT NULL, updated INTEGER, deleted INTEGER, by_user TEXT, saved_ms INTEGER NOT NULL)"),
@@ -346,6 +348,88 @@ async function priceBook(db) {
   return g;
 }
 
+
+/* ---------- phone / tablet notifications (Web Push, VAPID) ---------- */
+let vapidCache = null;
+async function getVapid(db) {
+  if (vapidCache) return vapidCache;
+  let row = await db.prepare("SELECT v FROM meta WHERE k='vapid'").first();
+  if (!row) {
+    const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    const v = JSON.stringify({ pub: b64u(await crypto.subtle.exportKey("raw", kp.publicKey)), jwk: await crypto.subtle.exportKey("jwk", kp.privateKey) });
+    await db.prepare("INSERT OR IGNORE INTO meta (k,v) VALUES ('vapid', ?)").bind(v).run();
+    row = await db.prepare("SELECT v FROM meta WHERE k='vapid'").first();
+  }
+  const o = JSON.parse(row.v);
+  vapidCache = { pub: o.pub, key: await crypto.subtle.importKey("jwk", o.jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]) };
+  return vapidCache;
+}
+async function vapidHeader(db, endpoint) {
+  const v = await getVapid(db), h = b64u(enc.encode(JSON.stringify({ typ: "JWT", alg: "ES256" })));
+  const p = b64u(enc.encode(JSON.stringify({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: "mailto:admin@savtech.in" })));
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, v.key, enc.encode(h + "." + p));
+  return "vapid t=" + h + "." + p + "." + b64u(sig) + ", k=" + v.pub;
+}
+async function hkdf(salt, ikm, info, len) {
+  const k = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, k, len * 8));
+}
+const cat = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
+/* RFC 8291 (aes128gcm) */
+export async function encryptPush(text, p256dhB64u, authB64u) {
+  const ua = unb64u(p256dhB64u), auth = unb64u(authB64u), salt = crypto.getRandomValues(new Uint8Array(16));
+  const as = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const asPub = new Uint8Array(await crypto.subtle.exportKey("raw", as.publicKey));
+  const uaKey = await crypto.subtle.importKey("raw", ua, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const secret = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: uaKey }, as.privateKey, 256));
+  const prk = await hkdf(auth, secret, cat(enc.encode("WebPush: info\0"), ua, asPub), 32);
+  const cek = await hkdf(salt, prk, enc.encode("Content-Encoding: aes128gcm\0"), 16), nonce = await hkdf(salt, prk, enc.encode("Content-Encoding: nonce\0"), 12);
+  const key = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["encrypt"]);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, key, cat(enc.encode(text), new Uint8Array([2]))));
+  return cat(salt, new Uint8Array([0, 0, 16, 0, 65]), asPub, ct);
+}
+async function sendPush(db, ids, payload) {
+  if (!ids.length) return { sent: 0, devices: 0 };
+  const subs = (await db.prepare("SELECT endpoint,p256dh,auth FROM push_subs WHERE user_id IN (" + ids.map(() => "?").join(",") + ")").bind(...ids).all()).results; let sent = 0;
+  for (const s of subs) {
+    try {
+      const r = await fetch(s.endpoint, { method: "POST", headers: { "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "43200", Urgency: "high", Authorization: await vapidHeader(db, s.endpoint) }, body: await encryptPush(JSON.stringify(payload), s.p256dh, s.auth) });
+      if (r.status === 404 || r.status === 410) await db.prepare("DELETE FROM push_subs WHERE endpoint=?").bind(s.endpoint).run(); else if (r.ok) sent++;
+    } catch (e) {}
+  }
+  return { sent, devices: subs.length };
+}
+/* a person's name -> login ids: from the app's People links and from login names */
+async function nameMap(db) {
+  const m = new Map(), add = (n, id) => { const k = norm(n); if (!k || !id) return; if (!m.has(k)) m.set(k, new Set()); m.get(k).add(id); };
+  for (const r of (await db.prepare("SELECT id,data FROM docs WHERE coll='people' AND deleted=0").all()).results) { try { add(JSON.parse(r.data).eng, r.id); } catch (e) {} }
+  for (const r of (await db.prepare("SELECT id,name FROM users WHERE active=1").all()).results) add(r.name, r.id);
+  return m;
+}
+async function morningReminders(db) {
+  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10), names = await nameMap(db), per = new Map();
+  const bump = (id, due) => { const c = per.get(id) || { today: 0, over: 0 }; if (due === today) c.today++; else if (due < today) c.over++; per.set(id, c); };
+  for (const d of (await db.prepare("SELECT coll,data FROM docs WHERE coll IN ('visits','tasks','fo_visits') AND deleted=0").all()).results) {
+    let v; try { v = JSON.parse(d.data); } catch (e) { continue; }
+    if (d.coll === "fo_visits") { if (v.fo !== true && !String(v.id || "").startsWith("rp_") && v.status === "Scheduled" && v.engineerId && v.visitDate) bump(v.engineerId, v.visitDate); continue; }   // Field Ops visits are also in "visits" as twins: count each once
+    const open = d.coll === "visits" ? v.status === "Planned" : v.status === "Open", due = d.coll === "visits" ? v.date : v.due; if (!open || !v.who || !due) continue;
+    const ids = names.get(norm(v.who)); if (ids) for (const id of ids) bump(id, due);
+  }
+  let notified = 0;
+  for (const [id, c] of per) { if (!c.today && !c.over) continue; const parts = []; if (c.today) parts.push(c.today + " due today"); if (c.over) parts.push(c.over + " overdue");
+    notified += (await sendPush(db, [id], { title: "Your visits and tasks", body: parts.join(", "), url: "app.html#visits", tag: "srd-morning" })).sent; }
+  return { people: per.size, notified };
+}
+async function notifyFn(db, req) {
+  const me = await caller(db, req); if (!me) return json({ error: "unauthorized" }, 401); if (!me.active) return json({ error: "forbidden" }, 403);
+  const body = await req.json().catch(() => ({})), who = norm(body.who), direct = String(body.uid || "");
+  if (!who && !direct) return json({ error: "bad_request" }, 400);
+  const ids = (direct && /^[0-9a-f-]{36}$/i.test(direct) ? [direct] : [...((await nameMap(db)).get(who) || [])]).filter((i) => i !== me.id);
+  if (!ids.length) return json({ ok: true, matched: false, sent: 0 });
+  const r = await sendPush(db, ids, { title: String(body.title || "New assignment").slice(0, 120), body: String(body.body || "").slice(0, 300), url: String(body.url || "app.html#visits") });
+  return json({ ok: true, matched: true, ...r });
+}
+
 async function rest(db, req, url, path) {
   const me = await caller(db, req); if (!me) return err(401, "Not signed in");
   const t = path.slice("/rest/v1/".length);
@@ -451,6 +535,13 @@ async function rest(db, req, url, path) {
     await db.batch(putStmts(db, "fo_quotations/" + qid, JSON.stringify(q), now, false, me.id, now));
     return json({ ok: true, id: qid, existed: false, quotNo: q.quotNo, priced: items.filter((i) => i.unitPrice !== "").length, total: items.length });
   }
+  if (t === "rpc/register_push" && req.method === "POST") {
+    if (!me.active) return err(403, "not active");
+    const b = await req.json().catch(() => ({})); if (!b.p_endpoint || !b.p_p256dh || !b.p_auth || !/^https:\/\//.test(String(b.p_endpoint))) return err(400, "bad subscription");
+    await db.prepare("INSERT INTO push_subs (endpoint,user_id,p256dh,auth,ua,created_at) VALUES (?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id, p256dh=excluded.p256dh, auth=excluded.auth, ua=excluded.ua").bind(b.p_endpoint, me.id, b.p_p256dh, b.p_auth, String(b.p_ua || "").slice(0, 200), Date.now()).run();
+    return none();
+  }
+  if (t === "rpc/unregister_push" && req.method === "POST") { const b = await req.json().catch(() => ({})); await db.prepare("DELETE FROM push_subs WHERE endpoint=? AND user_id=?").bind(String(b.p_endpoint || ""), me.id).run(); return none(); }
   if (t.startsWith("rpc/")) return none();             // phone-notification registration: not used in this edition
   return err(404, "Not found");
 }
@@ -462,10 +553,14 @@ export default {
     try {
       await init(env.DB);
       await backfill(env.DB);
+      if (path === "/auth/v1/vapid") return json({ key: (await getVapid(env.DB)).pub });
       if (path.startsWith("/auth/v1/")) return await auth(env.DB, req, url, path);
       if (path.startsWith("/rest/v1/")) return await rest(env.DB, req, url, path);
+      if (path === "/auth/v1/vapid") return json({ key: (await getVapid(env.DB)).pub });
+      if (path === "/functions/v1/notify" && req.method === "POST") return await notifyFn(env.DB, req);
       if (path.startsWith("/functions/v1/")) return json({ error: { code: "no_key", message: "AI reading is not switched on." } }, 404);
     } catch (e) { return err(500, "Server error: " + (e && e.message ? e.message : e)); }
     return env.ASSETS.fetch(req);
   },
+  async scheduled(event, env, ctx) { ctx.waitUntil((async () => { await init(env.DB); await morningReminders(env.DB); })()); },
 };
