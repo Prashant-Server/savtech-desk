@@ -336,6 +336,26 @@ async function syncVisits(db, coll, id, data, deleted, uid, now) {
    Field Ops' job pipeline (report pending -> quotation -> invoice -> payment) and its quotation maker read Field Ops reports;
    this keeps them fed from the single Service Report. The Service Report stays the master. */
 const dayDiff = (a, b) => { const x = Date.parse(a), y = Date.parse(b); return isNaN(x) || isNaN(y) ? 9999 : Math.abs(x - y) / 864e5; };
+/* a draft quotation (spares to quote) plus the spares already used on site (to bill) from one service report; never overwrites an existing or deleted quotation */
+async function makeQuote(db, rid, rep, uid, now) {
+  const qid = "sr_" + rid, existing = await getDoc(db, "fo_quotations/" + qid);
+  if (existing) return { existed: true, quotNo: existing.d.quotNo, id: qid, stmts: [] };
+  const book = await priceBook(db), need = new Map(), used = new Map();
+  for (const e of rep.eq || []) for (const sp of e.spares || []) {
+    if (!sp || !sp.name) continue; const tgt = sp.act === "Required" ? need : (sp.act === "Replaced" || sp.act === "Handover") ? used : null; if (!tgt) continue;
+    const k = String(sp.name).trim().toLowerCase(), l = tgt.get(k) || { name: String(sp.name).trim(), qty: 0 }; l.qty += Number(sp.qty) || 1; tgt.set(k, l);
+  }
+  if (!need.size && !used.size) return { empty: true, stmts: [] };
+  const mk = (map, tag) => [...map.values()].map((l, i) => { const pr = book.get(l.name.toLowerCase()), up = pr && pr.price != null ? pr.price : ""; return { id: tag + Date.now().toString(36) + i, modelNo: "", description: l.name, tankNo: "", qty: l.qty, unit: "Nos", unitPrice: up, amount: up === "" ? 0 : up * l.qty }; });
+  const items = mk(need, "i"), consumedItems = mk(used, "c"), m = rep.m || {};
+  const sub = items.reduce((a, i) => a + Number(i.amount || 0), 0), site = m.location || "", day = new Date(now).toISOString().slice(0, 10);
+  const q = { id: qid, reportId: "", fromServiceReport: rid, quotNo: "DRAFT-" + day.replace(/-/g, "") + "-" + rid.slice(-4).toUpperCase(), quotDate: day, customer: (await clientOf(db, site)) || "", site,
+    contactPerson: m.attn || "", designation: m.desig || "", clientPhone: m.attnMob || "", clientEmail: m.attnEmail || "", clientGstin: "", vendorCode: "", orderNo: "", deliveryTime: "4-6 weeks",
+    paymentTerms: "30 days from invoice date", validity: "30 days from date of issue", otherConditions: "GST @18% extra as applicable.", items, consumedItems, subtotal: sub, gstAmount: sub * 0.18, totalWithGst: sub * 1.18, gst: 18, status: "draft", createdAt: new Date(now).toISOString() };
+  return { existed: false, id: qid, quotNo: q.quotNo, q, items, consumedItems, stmts: putStmts(db, "fo_quotations/" + qid, JSON.stringify(q), now, false, uid, now) };
+}
+async function officeIds(db) { return (await db.prepare("SELECT id FROM users WHERE active=1 AND role IN ('owner','site_incharge','finance')").all()).results.map((r) => r.id); }
+
 async function syncReport(db, id, data, deleted, uid, now) {
   const stmts = []; if (id.startsWith("sr_")) return stmts;
   let r; try { r = JSON.parse(data); } catch (e) { return stmts; }
@@ -363,6 +383,14 @@ async function syncReport(db, id, data, deleted, uid, now) {
     site: { location: m.location, visitType: m.jobType || m.contract || "", officerName: m.attn || "", officerMob: m.attnMob || "", conversionEmail: m.attnEmail || "", contractNo: m.refNo || "", requiredSpares: [...req.values()] },
     equipment, createdAt: (ex && ex.d.createdAt) || new Date(now).toISOString(), updatedAt: new Date(now).toISOString() };
   stmts.push(...putStmts(db, twinPath, JSON.stringify(twin), now + 1, false, uid, now + 1));
+  try {                                                                             // report -> finance: draft quotation for required spares + used spares ready to bill
+    const mq = await makeQuote(db, id, r, uid, now + 3);
+    if (!mq.existed && !mq.empty) {
+      stmts.push(...mq.stmts);
+      const who = (await officeIds(db)).filter((i) => i !== uid);
+      if (who.length) await sendPush(db, who, { title: "Report ready for billing", body: (twin.reportNo || "Report") + " · " + (m.location || "") + ": " + mq.items.length + " spare(s) to quote, " + mq.consumedItems.length + " used on site to bill.", url: "app.html#quotes" });
+    }
+  } catch (e) {}
   if (visitId) {                                                                    // a finished report closes an open visit (as Field Ops' own report form does)
     const vd = visit ? { d: visit } : await getDoc(db, "fo_visits/" + visitId);
     if (vd && (vd.d.status === "In Progress" || vd.d.status === "Scheduled")) {
@@ -534,6 +562,11 @@ async function rest(db, req, url, path) {
         if (!(await collOk(db, me, coll, true))) return err(403, "Not allowed");
         if (coll === "loc" && id !== me.id && !(await isOffice(db, me))) return err(403, "Not allowed");
         const now = Date.now(), upd = Math.round(Number(r.updated)) || now;
+        if (coll === "fo_visits" && !id.startsWith("rp_")) {                                 // visit assigned (or reassigned) -> the engineer is told
+          try { const nv = JSON.parse(data), old = await getDoc(db, path);
+            if (nv.engineerId && !r.deleted && (!old || old.d.engineerId !== nv.engineerId) && nv.engineerId !== me.id)
+              await sendPush(db, [nv.engineerId], { title: "New visit assigned", body: (nv.visitNo || "Visit") + " · " + (nv.location || "") + " · " + (nv.visitDate || ""), url: "app.html#myvisits" }); } catch (e) {}
+        }
         const sy = (coll === "fo_visits" || coll === "visits") ? await syncVisits(db, coll, id, data, !!r.deleted, me.id, now) : { handled: false, stmts: [] };
         if (coll === "loc") st.push(db.prepare(UPSERT).bind(path, coll, id, data, upd, r.deleted ? 1 : 0, me.id, me.id, now));
         else if (!sy.handled) st.push(...putStmts(db, path, data, upd, !!r.deleted, me.id, now));
@@ -599,21 +632,11 @@ async function rest(db, req, url, path) {
     if (req.method !== "POST" || !["owner", "site_incharge", "finance"].includes(me.role) || !me.active) return err(403, "Not allowed");
     const body = await req.json().catch(() => ({})), rid = String(body.report_id || ""); if (!rid) return err(400, "report_id required");
     const rep = await getDoc(db, "reports/" + rid); if (!rep) return err(404, "Report not found");
-    const qid = "sr_" + rid, existing = await getDoc(db, "fo_quotations/" + qid);
-    if (existing && !existing.deleted) return json({ ok: true, id: qid, existed: true, quotNo: existing.d.quotNo });     // never overwrite a quotation that is already there
-    const book = await priceBook(db), lines = new Map();
-    for (const e of rep.d.eq || []) for (const sp of e.spares || []) {
-      if (!sp || !sp.name || sp.act !== "Required") continue;
-      const k = String(sp.name).trim().toLowerCase(), l = lines.get(k) || { name: String(sp.name).trim(), qty: 0 }; l.qty += Number(sp.qty) || 1; lines.set(k, l);
-    }
-    if (!lines.size) return err(400, "This report has no spares marked Required.");
-    const items = [...lines.values()].map((l, i) => { const pr = book.get(l.name.toLowerCase()), up = pr && pr.price != null ? pr.price : ""; return { id: "i" + Date.now().toString(36) + i, modelNo: "", description: l.name, tankNo: "", qty: l.qty, unit: "Nos", unitPrice: up, amount: up === "" ? 0 : up * l.qty }; });
-    const sub = items.reduce((a, i) => a + Number(i.amount || 0), 0), site = (rep.d.m && rep.d.m.location) || "", now = Date.now(), day = new Date(now).toISOString().slice(0, 10);
-    const q = { id: qid, reportId: "", fromServiceReport: rid, quotNo: "DRAFT-" + day.replace(/-/g, "") + "-" + rid.slice(-4).toUpperCase(), quotDate: day, customer: (await clientOf(db, site)) || "", site,
-      contactPerson: (rep.d.m && rep.d.m.attn) || "", designation: (rep.d.m && rep.d.m.desig) || "", clientPhone: (rep.d.m && rep.d.m.attnMob) || "", clientEmail: (rep.d.m && rep.d.m.attnEmail) || "", clientGstin: "", vendorCode: "", orderNo: "", deliveryTime: "4-6 weeks",
-      paymentTerms: "30 days from invoice date", validity: "30 days from date of issue", otherConditions: "GST @18% extra as applicable.", items, subtotal: sub, gstAmount: sub * 0.18, totalWithGst: sub * 1.18, gst: 18, status: "draft", createdAt: new Date(now).toISOString() };
-    await db.batch(putStmts(db, "fo_quotations/" + qid, JSON.stringify(q), now, false, me.id, now));
-    return json({ ok: true, id: qid, existed: false, quotNo: q.quotNo, priced: items.filter((i) => i.unitPrice !== "").length, total: items.length });
+    const now = Date.now(), mq = await makeQuote(db, rid, rep.d, me.id, now);
+    if (mq.existed) return json({ ok: true, id: mq.id, existed: true, quotNo: mq.quotNo });
+    if (mq.empty) return err(400, "This report has no spares marked Required or Replaced.");
+    await db.batch(mq.stmts);
+    return json({ ok: true, id: mq.id, existed: false, quotNo: mq.quotNo, priced: mq.items.filter((i) => i.unitPrice !== "").length, total: mq.items.length });
   }
   if (t === "rpc/register_push" && req.method === "POST") {
     if (!me.active) return err(403, "not active");

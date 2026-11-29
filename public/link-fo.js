@@ -69,14 +69,20 @@
       db.collection("sites").onSnapshot(function (snap) { sites = snap.docs.map(function (d) { return d.data(); }).filter(function (s) { return s && s.location; }); fillList(); }, function () {});
     });
   }
+  var base = [];
+  fetch("sites.json").then(function (r) { return r.ok ? r.json() : []; }).then(function (a) { base = a || []; fillList(); }).catch(function () {});
+  function allSites() { var seen = {}, out = []; sites.concat(base).forEach(function (s) { var k = norm(s.location); if (k && !seen[k]) { seen[k] = 1; out.push(s); } }); return out; }
   function fillList() {
     var dl = document.getElementById("pdSites"); if (!dl) { dl = document.createElement("datalist"); dl.id = "pdSites"; document.body.appendChild(dl); }
-    dl.innerHTML = sites.map(function (s) { return '<option value="' + String(s.location).replace(/"/g, "&quot;") + '">' + String(s.client || "").replace(/</g, "") + "</option>"; }).join("");
+    var cs = document.getElementById("v-cust") || document.getElementById("q-cust"), want = cs ? cs.value : "";
+    dl.innerHTML = allSites().filter(function (s) { return !want || !s.client || s.client === want; }).map(function (s) { return '<option value="' + String(s.location).replace(/"/g, "&quot;") + '">' + String(s.client || "").replace(/</g, "") + "</option>"; }).join("");
   }
-  function siteFor(v) { var k = norm(v); return sites.filter(function (s) { return norm(s.location) === k; })[0]; }
+  function siteFor(v) { var k = norm(v); return allSites().filter(function (s) { return norm(s.location) === k; })[0]; }
   function hookInputs() {
     ["v-loc", "q-site"].forEach(function (id) {
       var el = document.getElementById(id); if (!el || el.dataset.pd) return; el.dataset.pd = "1"; el.setAttribute("list", "pdSites");
+      var cs0 = document.getElementById(id === "q-site" ? "q-cust" : "v-cust"); if (cs0 && !cs0.dataset.pd) { cs0.dataset.pd = "1"; cs0.addEventListener("change", fillList); }
+      el.placeholder = "Pick or type a location (" + allSites().length + " known)"; fillList();
       el.addEventListener("change", function () {
         var s = siteFor(el.value); if (!s) return;
         var set = function (i, v) { var e = document.getElementById(i); if (e && v && !String(e.value || "").trim()) e.value = v; };

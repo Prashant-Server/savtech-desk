@@ -2147,7 +2147,10 @@ function pgQuotations(){
     <td>${fmt(q.quotDate)}</td><td class="bold">${fmtMoney(q.items?.reduce((s,i)=>s+Number(i.amount||0),0))}</td>
     <td><span class="badge badge-${q.status==='submitted'?'submitted':q.status==='invoiced'?'invoiced':'draft'}">${q.status}</span></td>
     <td><button class="btn btn-s btn-xs" onclick="viewQ('${q.id}')">View</button>
-    ${q.status==='submitted'&&(CU.role==='admin'||CU.role==='finance')?`<button class="btn btn-g btn-xs" onclick="genInvoice('${q.id}')">Invoice</button>`:''}
+    ${q.status==='draft'&&CU.role!=='engineer'?`<button class="btn btn-p btn-xs" onclick="qStep('${q.id}','submitted')">✔ Mark sent</button>`:''}
+    ${q.status==='submitted'&&!q.orderReceived&&CU.role!=='engineer'?`<button class="btn btn-p btn-xs" onclick="qOrder('${q.id}')">📥 Order received</button>`:''}
+    ${q.orderReceived?`<span class="badge badge-invoiced" title="PO ${q.orderNo||''}">Order ✔</span>`:''}
+    ${q.status==='submitted'&&(CU.role==='owner'||CU.role==='admin'||CU.role==='finance')?`<button class="btn btn-g btn-xs" onclick="genInvoice('${q.id}')">Invoice</button>`:''}
     ${q.status==='submitted'&&(CU.role==='admin'||CU.role==='finance'||CU.role==='site_incharge')?`<button class="btn btn-p btn-xs" onclick="genChallan('${q.id}','quotation')">📦 Challan</button>`:''}
     </td>
   </tr>`).join(''):`<tr><td colspan="7" class="text-center txt-fg2" style="padding:32px">No quotations yet</td></tr>`;
@@ -2156,6 +2159,8 @@ function pgQuotations(){
     ${rows}</table></div></div>`;
 }
 
+function qStep(id,st){const db=rDB();const q=db.quotations.find(x=>x.id===id);if(!q)return;q.status=st;sDB(db);pgQuotations();}
+function qOrder(id){const db=rDB();const q=db.quotations.find(x=>x.id===id);if(!q)return;const po=prompt('Customer order / PO number received:',q.orderNo||'');if(po===null)return;q.orderNo=po.trim();q.orderReceived=true;q.orderDate=today();sDB(db);pgQuotations();}
 function openBlankQ(){genQ(null);}
 
 function genQ(reportId){
@@ -2543,7 +2548,7 @@ function updateInvoice(id){
 function genInvoice(quotId){
   const db=rDB();const q=db.quotations.find(x=>x.id===quotId);if(!q)return;
   // Prepare items from quotation - add hsn, gstRate fields
-  const invItems=(q.items||[]).map(it=>({...it,hsn:it.hsn||'8481',gstRate:it.gstRate||18}));
+  const invItems=(q.items||[]).concat(q.consumedItems||[]).map(it=>({...it,hsn:it.hsn||'8481',gstRate:it.gstRate||18}));
   window._invItems=invItems;
   SM(`<div class="mhd"><h3>🧾 Generate Tax Invoice</h3><button class="btn btn-s btn-xs" onclick="CM()">✕</button></div>
   <div class="mbody">
@@ -3462,7 +3467,7 @@ function genChallan(sourceId,sourceType){
   let items=[],customer='',site='',contactPerson='',designation='',clientPhone='',clientGstin='',vendorCode='',orderNo='';
   if(sourceType==='quotation'){
     const q=db.quotations.find(x=>x.id===sourceId);if(!q)return;
-    items=(q.items||[]).map(it=>({id:uid(),description:it.description||'',hsn:it.hsn||'',qty:Number(it.qty||1),unit:it.unit||'Nos'}));
+    items=(q.items||[]).concat(q.consumedItems||[]).map(it=>({id:uid(),description:it.description||'',hsn:it.hsn||'',qty:Number(it.qty||1),unit:it.unit||'Nos'}));
     customer=q.customer||'';site=q.site||'';contactPerson=q.contactPerson||'';designation=q.designation||'';
     clientPhone=q.clientPhone||'';clientGstin=q.clientGstin||'';vendorCode=q.vendorCode||'';orderNo=q.orderNo||'';
   }else if(sourceType==='invoice'){

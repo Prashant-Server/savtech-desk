@@ -10,6 +10,7 @@
 body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;background:#eef1f8;color:#18203a;padding-top:env(safe-area-inset-top)}
 #side{width:236px;flex:0 0 236px;background:linear-gradient(180deg,#1b3680,#14265c);color:#fff;display:flex;flex-direction:column;overflow-y:auto;z-index:50}
 #brand{padding:16px 16px 12px;margin:0 0 6px;background:#fff;border-bottom:4px solid #d62d2d;font-size:18px;font-weight:700;color:#1f3a8a}#logo{display:block;width:100%;max-height:46px;object-fit:contain;margin-bottom:6px}#brand small{display:block;font-size:11px;font-weight:600;color:#5a6280;margin-top:2px;letter-spacing:.04em}
+#side .grp{display:flex;align-items:center;gap:10px;width:calc(100% - 16px);margin:3px 8px;padding:10px 12px;border:0;border-radius:8px;background:rgba(255,255,255,.07);color:#fff;font:600 14px system-ui,sans-serif;cursor:pointer;text-align:left}#side .grp b{flex:1;font-weight:600}#side .grp i{font-style:normal;opacity:.7;transition:transform .15s}#side .grp.open i{transform:rotate(180deg)}#side .grp:hover{background:rgba(255,255,255,.14)}#side .grpbox{padding:2px 0 6px}#side .grpbox a{margin-left:22px;font-size:13.5px;padding:7px 12px}
 #side h4{margin:16px 16px 4px;color:#ffb3b3;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.9}
 #side a{display:block;margin:1px 8px;border-radius:8px;padding:9px 12px;color:#fff;text-decoration:none;cursor:pointer;font-size:14px;opacity:.92}
 #side a:hover{background:rgba(255,255,255,.1)}#side a.on{background:#d62d2d;box-shadow:0 2px 8px rgba(0,0,0,.25);font-weight:600;opacity:1}
@@ -66,12 +67,19 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
   var byId = {}, frames = document.getElementById("frames"), made = {}, cur = "", side = document.getElementById("side");
   var CSS = { reports: ".appbar{display:none!important}", fieldops: "#sidebar{display:none!important}#app{display:block!important}#main{height:100vh}" };
   function el(t, x, c) { var e = document.createElement(t); if (x != null) e.textContent = x; if (c) e.className = c; return e; }
+  var ICON = { "Visits & tasks": "📅", "Reports": "📝", "Spares": "🔩", "Billing": "💰", "Contracts": "📄", "People & setup": "👥" };
   function build() {
     var m = document.getElementById("menu"); m.textContent = "";
     MENU.forEach(function (g) {
       var items = g.items.filter(function (i) { return i.roles.indexOf(role) >= 0; }); if (!items.length) return;
-      if (g.head) m.appendChild(el("h4", g.head));
-      items.forEach(function (i) { byId[i.id] = i; var a = el("a", i.label); a.dataset.id = i.id; a.setAttribute("role", "link"); a.onclick = function () { history.replaceState(null, "", "#" + i.id); open(i.id); side.classList.remove("open"); }; m.appendChild(a); });
+      var box = m;
+      if (g.head) {
+        var h = el("button", null, "grp"); h.type = "button"; h.innerHTML = "<span>" + (ICON[g.head] || "•") + "</span><b></b><i>▾</i>"; h.querySelector("b").textContent = g.head;
+        box = el("div", null, "grpbox"); box.style.display = "none";
+        h.onclick = function () { var o = box.style.display === "none"; box.style.display = o ? "block" : "none"; h.classList.toggle("open", o); };
+        box.__h = h; m.appendChild(h); m.appendChild(box);
+      }
+      items.forEach(function (i) { byId[i.id] = i; i.box = box; var a = el("a", i.label); a.dataset.id = i.id; a.setAttribute("role", "link"); a.onclick = function () { history.replaceState(null, "", "#" + i.id); open(i.id); side.classList.remove("open"); }; box.appendChild(a); });
     });
   }
   function frameFor(t) {
@@ -102,6 +110,7 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
     var i = byId[id]; if (!i) return; cur = id; var t = i.t;
     Array.prototype.forEach.call(document.querySelectorAll("#menu a"), function (a) { a.classList.toggle("on", a.dataset.id === id); });
     document.getElementById("barT").textContent = i.label;
+    if (i.box && i.box.__h && i.box.style.display === "none") { i.box.style.display = "block"; i.box.__h.classList.add("open"); }
     var first = !made[t.mod], f = frameFor(t);
     Object.keys(made).forEach(function (k) { made[k].style.display = k === t.mod ? "block" : "none"; });
     try { localStorage.setItem("srm-last-mod", id); } catch (e) {}
