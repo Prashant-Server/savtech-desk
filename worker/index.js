@@ -167,6 +167,17 @@ async function auth(db, req, url, path) {
     await db.batch([db.prepare("UPDATE users SET pw=? WHERE id=?").bind(await hashPw(pw), me.id), db.prepare("DELETE FROM sessions WHERE user_id=?").bind(me.id)]);
     return json({ id: me.id, email: me.email });
   }
+  if (path === "/auth/v1/admin/ai-key") {
+    if (!me.active || me.role !== "owner") return err(403, "Only the owner can do this.");
+    if (req.method === "GET") { const r = await db.prepare("SELECT v FROM meta WHERE k='anthropic_key'").first(); return json({ set: !!r, last4: r ? r.v.slice(-4) : "" }); }
+    if (req.method === "POST") {
+      const k = String(body.key || "").trim();
+      if (!k) { await db.prepare("DELETE FROM meta WHERE k='anthropic_key'").run(); return json({ set: false }); }
+      if (!/^sk-[A-Za-z0-9_\-]{20,}$/.test(k)) return err(400, "That does not look like an Anthropic key (it starts with sk-).");
+      await db.prepare("INSERT OR REPLACE INTO meta (k,v) VALUES ('anthropic_key', ?)").bind(k).run(); return json({ set: true, last4: k.slice(-4) });
+    }
+    return err(405, "Method not allowed");
+  }
   /* owner only: earlier versions of any record, and putting one back */
   if (path === "/auth/v1/admin/history" || path === "/auth/v1/admin/restore") {
     if (!me.active || me.role !== "owner") return err(403, "Only the owner can do this.");
@@ -430,6 +441,27 @@ async function notifyFn(db, req) {
   return json({ ok: true, matched: true, ...r });
 }
 
+
+/* ---------- AI reader: the key lives on the server, never in the browser ---------- */
+async function aiKey(db, env) {
+  if (env.ANTHROPIC_API_KEY) return env.ANTHROPIC_API_KEY;
+  const r = await db.prepare("SELECT v FROM meta WHERE k='anthropic_key'").first(); return r ? r.v : "";
+}
+async function aiFn(db, env, req) {
+  const f = (code, message, s) => json({ error: { code, message } }, s);
+  const me = await caller(db, req); if (!me) return f("unauthorized", "Sign in again.", 401); if (!me.active) return f("forbidden", "This login is not active.", 403);
+  const key = await aiKey(db, env); if (!key) return f("no_key", "No AI key is saved on the server.", 404);
+  const b = await req.json().catch(() => null); if (!b) return f("bad_request", "bad request", 400);
+  const content = []; for (const im of (b.images || []).slice(0, 8)) content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: String(im) } });
+  content.push({ type: "text", text: String(b.prompt || "") });
+  const maxTokens = b.maxTokens > 0 && b.maxTokens <= 16000 ? b.maxTokens : 8000;
+  let r; try { r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" }, body: JSON.stringify({ model: env.AI_MODEL || "claude-sonnet-5-5", max_tokens: maxTokens, messages: [{ role: "user", content }] }) }); }
+  catch (e) { return f("offline", "The AI service could not be reached.", 502); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const st = r.status; return st === 401 || st === 403 ? f("bad_key", "The AI key was not accepted.", 502) : st === 429 ? f("rate_limited", "The AI service is busy.", 429) : st === 413 ? f("prompt_too_large", "Too much to read at once.", 413) : f("upstream_error", (j.error && j.error.message) || "The AI service failed.", 502); }
+  return json({ text: (j.content || []).filter((c) => c.type === "text").map((c) => c.text).join("") });
+}
+
 async function rest(db, req, url, path) {
   const me = await caller(db, req); if (!me) return err(401, "Not signed in");
   const t = path.slice("/rest/v1/".length);
@@ -558,6 +590,7 @@ export default {
       if (path.startsWith("/rest/v1/")) return await rest(env.DB, req, url, path);
       if (path === "/auth/v1/vapid") return json({ key: (await getVapid(env.DB)).pub });
       if (path === "/functions/v1/notify" && req.method === "POST") return await notifyFn(env.DB, req);
+      if (path === "/functions/v1/ai" && req.method === "POST") return await aiFn(env.DB, env, req);
       if (path.startsWith("/functions/v1/")) return json({ error: { code: "no_key", message: "AI reading is not switched on." } }, 404);
     } catch (e) { return err(500, "Server error: " + (e && e.message ? e.message : e)); }
     return env.ASSETS.fetch(req);

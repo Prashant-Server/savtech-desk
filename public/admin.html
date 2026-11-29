@@ -22,6 +22,8 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;
 <div><button id="add">Add login</button></div></div></div>
 <div class="msg" id="msg" role="status"></div>
 <div class="c"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+<h1 style="margin-top:22px">AI reading of photos and purchase orders</h1><p class="s">Paste your Anthropic key once. It is stored on the server only and never shown again. Leave it empty and press Save to remove it.</p>
+<div class="c"><div class="g"><div><label>Anthropic API key</label><input id="ak" type="password" autocomplete="off" placeholder="sk-..."></div><div><button id="aks">Save key</button></div></div><div class="msg" id="akm"></div></div>
 <h1 style="margin-top:22px">Change history</h1><p class="s">Every save keeps the earlier version. If something was changed or deleted by mistake, put the old version back here.</p>
 <div class="c"><table><thead><tr><th>When</th><th>Where</th><th>By</th><th>Earlier version</th><th></th></tr></thead><tbody id="hist"></tbody></table></div>
 </div>
@@ -68,6 +70,11 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;
       });
     }).catch(function () {});
   }
-  load(); hist();
+  function akStatus() { window.__srm.token().then(function (t) { return fetch(window.__srm.C.url + "/auth/v1/admin/ai-key", { headers: window.__srm.hdr(t) }); }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { if (j) { $("akm").className = "msg " + (j.set ? "ok" : "err"); $("akm").textContent = j.set ? "AI reading is ON (key ending " + j.last4 + ")." : "AI reading is OFF: no key saved."; } }).catch(function () {}); }
+  $("aks").onclick = function () {
+    window.__srm.token().then(function (t) { return fetch(window.__srm.C.url + "/auth/v1/admin/ai-key", { method: "POST", headers: window.__srm.hdr(t), body: JSON.stringify({ key: $("ak").value }) }); })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.message || "Failed"); $("ak").value = ""; akStatus(); }); }, function () { throw new Error("No connection"); }).catch(function (e) { $("akm").className = "msg err"; $("akm").textContent = e.message; });
+  };
+  load(); hist(); akStatus();
 })();
 </script></body></html>
