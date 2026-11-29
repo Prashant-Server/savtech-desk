@@ -264,7 +264,7 @@
     }
     function setN() { if (!nb) return; var g = Notification.permission === "granted"; nb.textContent = g ? "🔔 Notifications on" : "🔔 Turn on notifications"; if (g) hint.textContent = ""; }
     bar.appendChild(btn("Sign out", function () { if (confirm("Sign out of Service Report Desk on this device?")) signOut(); }));
-    document.body.insertBefore(bar, document.body.firstChild);
+    var host = document.getElementById("srmBarHost"); if (host) host.appendChild(bar); else document.body.insertBefore(bar, document.body.firstChild);
     profile().then(function (p) { if (p.name) who.textContent = "Signed in as " + p.name + (p.role === "owner" ? " (owner)" : ""); if (p.role === "owner") { var ad = btn("Manage logins", function () { window.open("admin.html", "_blank"); }); bar.insertBefore(ad, bar.lastChild); } });
     if (pushOK()) { setN(); if (Notification.permission === "granted") subscribePush(false).catch(function () {}); }
     if ("serviceWorker" in navigator) swReg().catch(function () {});
