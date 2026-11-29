@@ -98,7 +98,7 @@ async function collOk(db, me, c, w) {
     if (me.role === "engineer") return c === "fo_visits" || c === "fo_reports" || (!w && (c === "fo_contracts" || c === "fo_settings"));
     return false;
   }
-  if (c.startsWith("pd_")) return me.role === "site_incharge" || me.role === "finance";
+  if (c.startsWith("pd_")) return me.role === "finance";   // spare prices: owner and finance only
   return true;
 }
 
@@ -633,7 +633,7 @@ async function rest(db, req, url, path) {
   }
   if (t === "spares") {                                // spare names from the Price Desk. Prices are sent to owner / site in-charge / finance only.
     if (req.method !== "GET" || !me.active) return json([]);
-    const showPrice = ["owner", "site_incharge", "finance"].includes(me.role);
+    const showPrice = ["owner", "finance"].includes(me.role);
     const g = await priceBook(db);
     const out = [...g.values()].sort((a, b) => a.name.localeCompare(b.name)).map((x) => {
       const o = { name: x.name, category: x.category, make: x.make, fits: x.fits };

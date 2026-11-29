@@ -49,7 +49,7 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
       it("valves", "Valves & QR", ALL, R("valves", "Valve history")), it("amcsum", "Annual AMC summary", ALL, R("valves", "Annual AMC")), it("failure", "Failure analysis", ALL, R("valves", "Failure analysis")),
       it("wdash", "Reports dashboard", ALL, R("dash")), it("ref", "Fault library", ALL, R("ref"))] },
     { head: "Spares", items: [
-      it("prices", "Price list", OFF, { mod: "prices", src: "prices.html" }), it("catalog", "Spares catalogue", ALL, R("catalog")), it("store", "Stock", ALL, R("store")),
+      it("prices", "Price list", FIN, { mod: "prices", src: "prices.html" }), it("catalog", "Spares catalogue", ALL, R("catalog")), it("store", "Stock", ALL, R("store")),
       it("sporders", "Spares orders", OFF, R("office", "Spares orders")), it("warranty", "Warranty register", OFF, R("office", "Warranty register"))] },
     { head: "Billing", items: [
       it("quotes", "Quotations", FIN, F("quotations")), it("invoices", "Invoices", FIN, F("invoices")), it("challans", "Delivery challans", FIN, F("challans")),

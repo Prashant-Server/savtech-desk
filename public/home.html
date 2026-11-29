@@ -54,7 +54,7 @@ h3{margin:0 0 10px;font-size:16px;color:#1f3a8a;padding-left:10px;border-left:4p
       k.appendChild(tile("Outstanding to receive", "₹" + Math.round(out).toLocaleString("en-IN"), "", "#payments", out > 0));
       k.appendChild(tile("Draft quotations", (DB.fo_quotations || []).filter(function (q) { return q.status === "draft"; }).length, "", "#quotes"));
       }
-      k.appendChild(tile("Spares with a price", (DB.spares || []).filter(function (s) { return s.price != null; }).length, "", "#prices"));
+      if (me.role === "owner" || me.role === "finance") k.appendChild(tile("Spares with a price", (DB.spares || []).filter(function (s) { return s.price != null; }).length, "", "#prices"));
     } else k.appendChild(tile("Spares in the catalogue", (DB.spares || []).length, "", "#catalog"));
     $("vh").textContent = office() ? "Upcoming and overdue visits (everyone)" : "My upcoming and overdue visits";
     var vb = $("vb"); vb.textContent = "";
@@ -74,7 +74,7 @@ h3{margin:0 0 10px;font-size:16px;color:#1f3a8a;padding-left:10px;border-left:4p
     $("hi").textContent = "Welcome" + (me.name ? ", " + me.name : "");
     var g = $("go");
     function b(t, m, h, o) { var x = el("button", t, o ? "o" : ""); x.onclick = function () { open(m, h); }; g.appendChild(x); }
-    b("New service report", "", "#newreport"); b("Visits", "", office() ? "#visits" : "#myvisits", true); b("Tasks & reminders", "", "#tasks", true); if (office()) { b("Quotations", "", "#quotes", true); b("Price list", "", "#prices", true); }
+    b("New service report", "", "#newreport"); b("Visits", "", office() ? "#visits" : "#myvisits", true); b("Tasks & reminders", "", "#tasks", true); if (me.role === "owner" || me.role === "finance") { b("Quotations", "", "#quotes", true); b("Price list", "", "#prices", true); }
     ["visits", "tasks", "reports"].forEach(watch);
     if (office()) ["fo_visits", "fo_purchaseOrders"].concat(me.role === "site_incharge" ? [] : ["fo_invoices", "fo_payments", "fo_quotations"]).forEach(watch);
     function sp() { window.__srm.rest("GET", "spares").then(function (r) { return r.ok ? r.json() : []; }).then(function (a) { DB.spares = a; draw(); }).catch(function () {}); }
