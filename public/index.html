@@ -24,9 +24,13 @@ body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:150px;backg
     <div id="fe"><label for="em">Email</label><input id="em" type="email" autocomplete="username" required inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
     <div id="fp"><label for="pw" id="pwl">Password</label><input id="pw" type="password" autocomplete="current-password" required minlength="6" autocapitalize="off" autocorrect="off" spellcheck="false"><label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-top:6px;color:#5a6280;font-weight:400"><input type="checkbox" onchange="document.getElementById('pw').type=this.checked?'text':'password'" style="width:auto;margin:0"> Show password</label></div>
     <div id="fp2" hidden><label for="pw2">Repeat the new password</label><input id="pw2" type="password" autocomplete="new-password" minlength="8"></div>
+    <label id="rm" style="display:flex;gap:8px;align-items:center;font-size:14px;margin:4px 0 10px;color:#3b4668;font-weight:400"><input type="checkbox" id="keep" checked style="width:auto;margin:0"> Keep me signed in on this phone (90 days)</label>
     <button class="p" id="go" type="submit">Sign in</button>
   </form>
   <a class="l" id="forgot">Forgot password?</a>
+  <button type="button" id="inst" hidden style="margin-top:12px;width:100%;padding:11px;border-radius:10px;border:2px solid #1f3a8a;background:#fff;color:#1f3a8a;font-weight:700;font-size:15px">📲 Install Savtech Desk on this phone</button>
+  <div id="iosh" hidden style="margin-top:10px;font-size:13px;color:#5a6280">On iPhone: tap the Share button, then <b>Add to Home Screen</b>.</div>
+  <div id="net" style="margin-top:12px;font-size:13px;color:#5a6280;text-align:center"></div>
   <div class="msg" id="msg" role="status"></div>
 </div>
 <script src="config.js"></script>
@@ -42,7 +46,16 @@ body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:150px;backg
   /* link from the "forgot password" email */
   var h = location.hash.replace(/^#/, ""), hp = {}; h.split("&").forEach(function (kv) { var a = kv.split("="); hp[a[0]] = decodeURIComponent(a[1] || ""); });
   if (hp.type === "recovery" && hp.access_token) { mode = "reset"; recTok = hp.access_token; history.replaceState(null, "", location.pathname); $("fe").hidden = true; $("pwl").textContent = "New password (at least 8 characters)"; $("pw").autocomplete = "new-password"; $("pw").minLength = 8; $("pw2").required = true; $("fp2").hidden = false; $("go").textContent = "Save new password"; $("forgot").hidden = true; $("sub").textContent = "Choose a new password"; }
+
+  /* signed-in choice, install button, online status */
+  function keepFlag() { try { if ($("keep") && !$("keep").checked) { localStorage.setItem("srm-temp", "1"); sessionStorage.setItem("srm-alive", "1"); } else localStorage.removeItem("srm-temp"); } catch (e) {} }
+  var dip = null; window.addEventListener("beforeinstallprompt", function (e) { e.preventDefault(); dip = e; $("inst").hidden = false; });
+  $("inst").onclick = function () { if (!dip) return; dip.prompt(); dip.userChoice.finally(function () { $("inst").hidden = true; dip = null; }); };
+  if (/iphone|ipad/i.test(navigator.userAgent) && !window.navigator.standalone) $("iosh").hidden = false;
+  function netUp() { var on = navigator.onLine !== false; $("net").innerHTML = on ? "<span style='color:#1b9e4b'>●</span> Online" : "<span style='color:#d62d2d'>●</span> Offline. You can open the app if you are already signed in on this phone."; }
+  window.addEventListener("online", netUp); window.addEventListener("offline", netUp); netUp();
   function saveAndGo(j) {
+    keepFlag();
     j.expires_at = j.expires_at || Math.floor(Date.now() / 1000) + (j.expires_in || 3600);
     try { localStorage.setItem(SK, JSON.stringify({ access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at, user: { id: j.user.id, email: j.user.email } })); } catch (e) { say("This browser is blocking storage, so sign-in cannot be kept. Turn off private mode."); $("go").disabled = false; return; }
     location.replace("app.html");
@@ -100,7 +113,7 @@ body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:150px;backg
     api("/auth/v1/token?grant_type=password", "POST", pick ? { user_id: pick.id, password: $("pw").value } : { email: $("em").value.trim(), password: $("pw").value }).then(function (x) {
       if (!x.ok || !x.j.access_token) { say(x.status === 400 || x.status === 401 ? pick ? "Password is not correct. Ask the owner to reset it." : "Email or password is not correct." : "Could not sign in (" + x.status + "). Try again."); $("go").disabled = false; return; }
       var j = x.j; j.expires_at = j.expires_at || Math.floor(Date.now() / 1000) + (j.expires_in || 3600);
-      try { localStorage.setItem(SK, JSON.stringify({ access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at, user: { id: j.user.id, email: j.user.email } })); } catch (e) { say("This browser is blocking storage, so sign-in cannot be kept. Turn off private mode."); $("go").disabled = false; return; }
+      keepFlag(); try { localStorage.setItem(SK, JSON.stringify({ access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at, user: { id: j.user.id, email: j.user.email } })); } catch (e) { say("This browser is blocking storage, so sign-in cannot be kept. Turn off private mode."); $("go").disabled = false; return; }
       location.replace("app.html");
     }, netFail);
   });

@@ -20,7 +20,7 @@ h3{margin:0 0 10px;font-size:16px;color:#1f3a8a;padding-left:10px;border-left:4p
 <div class="c"><h3 id="vh">Visits</h3><table><thead><tr><th>Date</th><th>Site</th><th>Type</th><th>Engineer</th><th>Status</th><th>From</th></tr></thead><tbody id="vb"></tbody></table><p class="dim" id="ve"></p></div>
 <div class="c"><h3>Open tasks</h3><table><thead><tr><th>Due</th><th>Task</th><th>Site</th><th>For</th></tr></thead><tbody id="tb"></tbody></table><p class="dim" id="te"></p></div>
 </div>
-<script src="config.js"></script><script src="core.js"></script>
+<script src="config.js"></script><script src="core.js"></script><script src="home-x.js"></script>
 <script>
 (function () {
   var $ = function (i) { return document.getElementById(i); }, DB = {}, me = { name: "", role: "engineer" };
@@ -67,6 +67,7 @@ h3{margin:0 0 10px;font-size:16px;color:#1f3a8a;padding-left:10px;border-left:4p
     var tb = $("tb"); tb.textContent = "";
     T.slice(0, 30).forEach(function (t) { var tr = el("tr"); tr.appendChild(el("td", t.due || "-")); tr.appendChild(el("td", t.title || "")); tr.appendChild(el("td", t.site || "")); tr.appendChild(el("td", t.who || "-")); tb.appendChild(tr); });
     $("te").textContent = T.length ? "" : "No open tasks.";
+    try { window.__homeExtras && window.__homeExtras(DB, me); } catch (e) {}
   }
   function watch(c) { window.claude.use("db").then(function (db) { db.collection(c).onSnapshot(function (snap) { DB[c] = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }); draw(); }, function () { DB[c] = []; draw(); }); }); }
   window.__srm.profile().then(function (p) {
@@ -76,6 +77,7 @@ h3{margin:0 0 10px;font-size:16px;color:#1f3a8a;padding-left:10px;border-left:4p
     function b(t, m, h, o) { var x = el("button", t, o ? "o" : ""); x.onclick = function () { open(m, h); }; g.appendChild(x); }
     b("New service report", "", "#newreport"); b("Visits", "", office() ? "#visits" : "#myvisits", true); b("Tasks & reminders", "", "#tasks", true); if (me.role === "owner" || me.role === "finance") { b("Quotations", "", "#quotes", true); b("Price list", "", "#prices", true); }
     ["visits", "tasks", "reports"].forEach(watch);
+    if (office()) ["loc", "moves", "store", "fo_contracts"].forEach(watch);
     if (office()) ["fo_visits", "fo_purchaseOrders"].concat(me.role === "site_incharge" ? [] : ["fo_invoices", "fo_payments", "fo_quotations"]).forEach(watch);
     function sp() { window.__srm.rest("GET", "spares").then(function (r) { return r.ok ? r.json() : []; }).then(function (a) { DB.spares = a; draw(); }).catch(function () {}); }
     sp(); setInterval(sp, 60000); draw();

@@ -14,9 +14,9 @@ th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #e3e7f2;font-size
 .e{background:#fff;border-radius:14px;padding:18px;color:#5a6280}
 </style></head><body><div class="w">
 <h1>Team location</h1><p class="s">Where each engineer was last seen. A phone shares its position while Savtech Desk is open on it.</p>
-<div class="g" id="g"></div><h1 style="margin-top:22px;font-size:18px">Recent check-ins at sites</h1><p class="s">Location taken when an engineer pressed Check-in.</p><div class="e" style="padding:0;overflow:auto"><table id="ct" style="width:100%;border-collapse:collapse"><thead><tr><th>Date</th><th>Time</th><th>Engineer</th><th>Site</th><th>From site</th><th>Map</th></tr></thead><tbody id="cb"></tbody></table></div><div class="e" id="e" style="display:none">No engineer has shared a location yet. They are asked to allow it the first time they open the app.</div>
+<div id="tmap" style="height:340px;border-radius:14px;background:#e9eef9;margin-bottom:14px"></div><div class="g" id="g"></div><h1 style="margin-top:22px;font-size:18px">Recent check-ins at sites</h1><p class="s">Location taken when an engineer pressed Check-in.</p><div class="e" style="padding:0;overflow:auto"><table id="ct" style="width:100%;border-collapse:collapse"><thead><tr><th>Date</th><th>Time</th><th>Engineer</th><th>Site</th><th>From site</th><th>Map</th></tr></thead><tbody id="cb"></tbody></table></div><div class="e" id="e" style="display:none">No engineer has shared a location yet. They are asked to allow it the first time they open the app.</div>
 </div>
-<script src="config.js"></script><script src="core.js"></script>
+<script src="config.js"></script><script src="core.js"></script><script src="home-x.js"></script>
 <script>
 (function () {
   var rows = [];
@@ -25,6 +25,7 @@ th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #e3e7f2;font-size
     var g = document.getElementById("g"); g.textContent = "";
     rows.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
     document.getElementById("e").style.display = rows.length ? "none" : "block";
+    if (rows.length && window.svMap) window.svMap(document.getElementById("tmap"), rows);
     rows.forEach(function (r) {
       var old = Date.now() - Date.parse(r.at) > 3600000, c = document.createElement("div"); c.className = "c" + (old ? " old" : "");
       var q = r.lat + "," + r.lng;

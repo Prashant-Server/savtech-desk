@@ -85,7 +85,7 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
   function frameFor(t) {
     if (made[t.mod]) return made[t.mod];
     var f = document.createElement("iframe"); f.title = t.mod; f.allow = "camera; microphone; geolocation; clipboard-write; fullscreen"; f.dataset.mod = t.mod; f.src = t.src;
-    f.addEventListener("load", function () { f.__loaded = true; try { var d = f.contentDocument, s = d.createElement("style"); s.textContent = CSS[t.mod] || ""; d.head.appendChild(s); } catch (e) {} });
+    f.addEventListener("load", function () { f.__loaded = true; try { var d = f.contentDocument, s = d.createElement("style"); s.textContent = CSS[t.mod] || ""; d.head.appendChild(s); if (window.__shell && window.__shell.onFrame) window.__shell.onFrame(f); } catch (e) {} });
     frames.appendChild(f); made[t.mod] = f; return f;
   }
   /* wait for a module to be ready, then jump to the screen asked for */
@@ -125,6 +125,7 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
       else if (n > 80) clearInterval(t);
     }, 250);
   };
+  window.__shell = { made: made, open: open, frameFor: frameFor, current: function () { return cur; }, byMod: function (m) { var k = Object.keys(byId).filter(function (i) { return byId[i].t && byId[i].t.mod === m; })[0]; return k && byId[k].t; }, onFrame: null };
   /* links from other pages and from notifications: #visits, #reports, #fieldops, #prices, #home ... */
   var ALIAS = { reports: "newreport", fieldops: "pipeline" };
   function route() {
@@ -142,6 +143,31 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
   });
 
 
+
+  /* fingerprint / face / screen-lock unlock for this phone (the phone checks it; nothing is sent to the server) */
+  (function () {
+    var u = window.__srm.session().user, KEY = "srm-lock-" + u.id, b64 = function (b) { return btoa(String.fromCharCode.apply(null, new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+    var unb = function (s) { s = s.replace(/-/g, "+").replace(/_/g, "/"); var r = atob(s + "===".slice((s.length + 3) % 4)); return Uint8Array.from(r, function (c) { return c.charCodeAt(0); }); };
+    var rnd = function () { return crypto.getRandomValues(new Uint8Array(32)); }, can = !!(window.PublicKeyCredential && navigator.credentials);
+    function ask() { return navigator.credentials.get({ publicKey: { challenge: rnd(), allowCredentials: [{ id: unb(localStorage.getItem(KEY)), type: "public-key" }], userVerification: "required", timeout: 60000 } }); }
+    function overlay() {
+      var o = document.createElement("div"); o.style.cssText = "position:fixed;inset:0;z-index:99999;background:#eef1f8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-family:system-ui,sans-serif";
+      o.innerHTML = "<img src='logo.png' style='max-width:200px'><div style='color:#1f3a8a;font-weight:700;font-size:18px'>Savtech Desk is locked</div>";
+      var b = document.createElement("button"); b.textContent = "🔓 Unlock"; b.style.cssText = "border:0;border-radius:10px;padding:13px 26px;font-size:17px;font-weight:700;background:#d62d2d;color:#fff";
+      var s = document.createElement("a"); s.textContent = "Sign out instead"; s.style.cssText = "color:#5a6280;text-decoration:underline;cursor:pointer;font-size:14px";
+      function go() { ask().then(function () { try { sessionStorage.setItem("srm-unlocked", "1"); } catch (e) {} o.remove(); }, function () {}); }
+      b.onclick = go; s.onclick = function () { window.__srm.signOut(); }; o.appendChild(b); o.appendChild(s); document.body.appendChild(o); setTimeout(go, 400);
+    }
+    if (localStorage.getItem(KEY) && !sessionStorage.getItem("srm-unlocked")) overlay();
+    var side = document.getElementById("srmBarHost"); if (!can || !side) return;
+    var t = document.createElement("button"); t.type = "button"; t.style.cssText = "margin-top:6px;width:100%;border:1px solid #c9d1e8;background:#fff;border-radius:8px;padding:7px;font-size:13px;cursor:pointer;color:#1f3a8a";
+    function lab() { t.textContent = localStorage.getItem(KEY) ? "🔒 Phone unlock: On (tap to turn off)" : "🔓 Turn on fingerprint / face unlock"; } lab();
+    t.onclick = function () {
+      if (localStorage.getItem(KEY)) { localStorage.removeItem(KEY); lab(); return; }
+      navigator.credentials.create({ publicKey: { rp: { name: "Savtech Desk" }, user: { id: new TextEncoder().encode(u.id), name: u.email || "user", displayName: u.email || "user" }, challenge: rnd(), pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }], authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required" }, timeout: 60000 } })
+        .then(function (c) { localStorage.setItem(KEY, b64(c.rawId)); sessionStorage.setItem("srm-unlocked", "1"); lab(); alert("Unlock is on. The app will ask for your fingerprint, face or screen lock each time you open it."); }, function () { alert("Could not turn on unlock. Your phone needs a screen lock or fingerprint set up."); });
+    }; side.appendChild(t);
+  })();
   /* offline pill: shows when there is no signal or saves are waiting to upload */
   (function () {
     var p = document.createElement("div"); p.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:9998;background:#1f2a4d;color:#fff;border-radius:20px;padding:8px 14px;font:600 13px system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.3);display:none"; document.body.appendChild(p);
@@ -156,7 +182,7 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
     if (pf.role !== "owner") return;
     var last = Number(localStorage.getItem("srm-last-backup") || 0), snooze = Number(localStorage.getItem("srm-bk-snooze") || 0);
     if (Date.now() - last < 7 * 864e5 || Date.now() < snooze) return;
-    var d = document.createElement("div"); d.style.cssText = "position:fixed;right:12px;top:12px;z-index:9997;max-width:300px;background:#fff;border:1px solid #d62d2d;border-left:5px solid #d62d2d;border-radius:10px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.2);font:14px system-ui,sans-serif;color:#18203a";
+    var d = document.createElement("div"); d.style.cssText = "position:fixed;right:12px;top:56px;z-index:9997;max-width:300px;background:#fff;border:1px solid #d62d2d;border-left:5px solid #d62d2d;border-radius:10px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.2);font:14px system-ui,sans-serif;color:#18203a";
     d.innerHTML = "<b>Time for a backup</b><div style='margin:4px 0 8px;color:#5a6280'>No backup downloaded in the last 7 days.</div>";
     var go = document.createElement("button"), later = document.createElement("button"); go.textContent = "Back up now"; later.textContent = "Later";
     go.style.cssText = "border:0;border-radius:8px;padding:7px 12px;background:#d62d2d;color:#fff;font-weight:700;margin-right:6px"; later.style.cssText = "border:0;border-radius:8px;padding:7px 12px;background:#eef2fb;color:#1f3a8a;font-weight:600";
@@ -197,4 +223,5 @@ body{display:flex;font:14px system-ui,-apple-system,Segoe UI,sans-serif;backgrou
   check(); setInterval(check, 300000);
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden" && document.getElementById("upd").style.display === "block") location.reload(); });
 })();
-</script></body></html>
+</script>
+<script src="shell-x.js"></script></body></html>

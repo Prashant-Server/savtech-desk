@@ -21,7 +21,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;
 <div><label>Role</label><select id="nr"><option value="engineer">Engineer</option><option value="site_incharge">Site in-charge</option><option value="finance">Finance</option><option value="owner">Owner</option></select></div>
 <div><button id="add">Add login</button></div></div></div>
 <div class="msg" id="msg" role="status"></div>
-<div class="c"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="c"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
 <h1 style="margin-top:22px">Backup</h1><p class="s">Download everything (visits, reports, quotations, invoices, prices, locations, stock) as one file and keep it safe. Do this every week. Restoring puts those records back as they were in the file; it does not touch logins or the AI key.</p>
 <div class="c"><div class="g"><div><button id="bk">Download backup now</button></div><div><label>Restore from a backup file</label><input id="bkf" type="file" accept=".json,application/json"></div><div><button id="bkr" class="o">Restore</button></div></div><div class="msg" id="bkm"></div></div>
 <h1 style="margin-top:22px">AI reading of photos and purchase orders</h1><p class="s">Paste your Anthropic key once. It is stored on the server only and never shown again. Leave it empty and press Save to remove it.</p>
@@ -49,6 +49,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;
         sel.onchange = function () { call("PATCH", "/" + encodeURIComponent(u.id), { role: sel.value }).then(function () { say("Role saved.", true); }, function (e) { say(e.message); load(); }); };
         tdr.appendChild(sel); tr.appendChild(tdr);
         tr.appendChild(el("td", !u.active ? "Switched off" : u.pending ? "Waiting for first sign-in" : "Active"));
+        var ll = u.last_login ? new Date(u.last_login) : null, dd = ll ? Math.floor((Date.now() - ll) / 864e5) : null; var tl = el("td", ll ? ll.toLocaleDateString("en-IN") + (dd > 30 ? " (" + dd + " days ago)" : "") : "never"); if (u.active && !u.pending && (!ll || dd > 30)) tl.style.color = "#b3261e"; tr.appendChild(tl);
         var ta = el("td"), b1 = el("button", "Reset password"), b2 = el("button", u.active ? "Switch off" : "Switch on"); b1.className = "o"; b2.className = u.active ? "d" : "o"; b1.style.marginRight = "6px";
         b1.onclick = function () { var p = prompt("New password for " + u.email + " (8+ characters):"); if (!p) return; call("PATCH", "/" + encodeURIComponent(u.id), { password: p }).then(function () { say("Password changed. Tell " + u.name + " the new password.", true); }, function (e) { say(e.message); }); };
         b2.onclick = function () { call("PATCH", "/" + encodeURIComponent(u.id), { active: !u.active }).then(function () { load(); }, function (e) { say(e.message); }); };

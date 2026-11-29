@@ -1,5 +1,5 @@
 /* Keeps the app openable with a weak or no connection, and shows push notifications. */
-var CACHE = "srd-v31";
+var CACHE = "srd-v34";
 var ASSETS = ["core.js", "config.js", "link.js", "link-fo.js", "logo.png", "horses.svg", "sites.json", "icon-192.png", "manifest.webmanifest"];
 self.addEventListener("install", function (e) { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(function (c) { return Promise.all(ASSETS.map(function (a) { return c.add(a).catch(function () {}); })); })); });
 self.addEventListener("activate", function (e) { e.waitUntil(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); })); }).then(function () { return self.clients.claim(); })); });

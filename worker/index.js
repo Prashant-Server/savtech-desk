@@ -43,7 +43,7 @@ async function init(db) {
     db.prepare("CREATE INDEX IF NOT EXISTS docs_coll_updated ON docs (coll, updated)"),
     db.prepare("CREATE INDEX IF NOT EXISTS docs_server ON docs (server_ms)"),
     db.prepare("CREATE INDEX IF NOT EXISTS docs_rev ON docs (rev)"),
-  ]).catch((e) => { ready = null; throw e; });
+  ]).then(() => db.prepare("ALTER TABLE users ADD COLUMN last_login INTEGER").run().catch(() => {})).catch((e) => { ready = null; throw e; });
   return ready;
 }
 
@@ -105,6 +105,7 @@ async function collOk(db, me, c, w) {
 /* ---------- logins ---------- */
 async function issue(db, u) {
   const now = Math.floor(Date.now() / 1000);
+  await db.prepare("UPDATE users SET last_login=? WHERE id=?").bind(Date.now(), u.id).run().catch(() => {});
   const access = await signJwt(db, { sub: u.id, email: u.email, iat: now, exp: now + ACCESS_TTL });
   const refresh = b64u(crypto.getRandomValues(new Uint8Array(32)));
   await db.prepare("INSERT INTO sessions (token_hash,user_id,expires) VALUES (?,?,?)").bind(await sha256(refresh), u.id, now + REFRESH_TTL).run();
@@ -226,7 +227,7 @@ async function auth(db, req, url, path) {
   if (path.startsWith("/auth/v1/admin/users")) {
     if (!me.active || me.role !== "owner") return err(403, "Only the owner can do this.");
     if (path === "/auth/v1/admin/users" && req.method === "GET") {
-      const r = await db.prepare("SELECT id,email,name,role,active,created_at,pw FROM users ORDER BY created_at").all();
+      const r = await db.prepare("SELECT id,email,name,role,active,created_at,pw,last_login FROM users ORDER BY created_at").all();
       return json(r.results.map(({ pw, ...u }) => ({ ...u, active: !!u.active, pending: !pw })));
     }
     if (path === "/auth/v1/admin/users" && req.method === "POST") {

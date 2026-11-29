@@ -4,6 +4,8 @@
   var C = window.SRM_CONFIG || {}, SK = "srm-session", LU = "srm-last-uid";
   var EMBED = window.top !== window;
   function toLogin() { try { window.stop(); } catch (e) {} try { (window.top || window).location.replace("index.html"); } catch (e) { location.replace("index.html"); } }
+  /* "keep me signed in" was unticked: the sign-in lasts only until the browser is closed */
+  try { if (localStorage.getItem("srm-temp") === "1" && !sessionStorage.getItem("srm-alive")) { localStorage.removeItem(SK); localStorage.removeItem("srm-temp"); } } catch (e) {}
   var S = null; try { S = JSON.parse(localStorage.getItem(SK) || "null"); } catch (e) {}
   if (!C.url || !C.anonKey || !S || !S.refresh_token || !S.user || !S.user.id) { toLogin(); return; }
   /* a different person on this browser must not see the previous person's cached copy */
