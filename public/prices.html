@@ -389,7 +389,7 @@ body.dropping::after{content:"Drop PDF files to import";position:fixed;inset:0;d
   <div class="modal">
     <h2>Import from CSV</h2>
     <p class="dim">Header row required. Columns: <b>spare, category, make, fits, location, state, price, qty, gst, docType, docNo, docDate (YYYY-MM-DD), notes</b>. Every row is added as a new price record; exact duplicates are skipped.</p>
-    <input type="file" id="importFile" accept=".csv,text/csv,text/plain" style="width:100%;margin-bottom:8px">
+    <input type="file" id="importFile" accept=".csv,.json,text/csv,text/plain,application/json" style="width:100%;margin-bottom:8px">
     <textarea class="big" id="importText" placeholder="…or paste CSV here"></textarea>
     <div class="err" id="importMsg"></div>
     <div class="mfoot">
@@ -1123,8 +1123,36 @@ $("importTemplate").onclick=function(){
   var t=HEAD.join(",")+"\r\nPotentiometer,ROSOV,Rotork,,Manmad IRD,Maharashtra,24500,1,18,PO,5200121469,2026-03-25,";
   $("importText").value=t;copyText(t).catch(function(){});
 };
+/* ---------- JSON restore / rate update: adds new lines, updates changed ones by id, never deletes ---------- */
+async function importJSON(o,msg){
+  var P=o.prices||{},S2=o.suppliers||{},O=o.offers||{},n={add:0,upd:0,same:0,sup:0,off:0};
+  var ids=Object.keys(P);
+  for(var i=0;i<ids.length;i++){
+    var id=ids[i],d=P[id],ex=recs.find(function(x){return x.id===id});
+    if(ex){var diff=Object.keys(d).some(function(k){return String(ex[k]==null?"":ex[k])!==String(d[k]==null?"":d[k])});if(!diff){n.same++;continue}n.upd++}else n.add++;
+    await saveRec(id,d);if(!col){/* local mode already updated */}else{var j=recs.findIndex(function(x){return x.id===id});var r=Object.assign({id:id},d);if(j>=0)recs[j]=r;else recs.push(r)}
+    if(msg)msg.textContent="Updating rates… "+(i+1)+" / "+ids.length;
+    if(col&&i%10===9)await sleep(300);
+  }
+  var sk=Object.keys(S2);for(var a=0;a<sk.length;a++){var e1=suppliers.find(function(x){return x.id===sk[a]});if(!e1){await put("suppliers",sk[a],S2[sk[a]]);n.sup++}}
+  var ok=Object.keys(O);for(var b=0;b<ok.length;b++){var e2=offers.find(function(x){return x.id===ok[b]});if(!e2){await put("offers",ok[b],O[ok[b]]);n.off++}}
+  render();return n;
+}
+function seedDiff(o){var P=o.prices||{},add=0,upd=0;Object.keys(P).forEach(function(id){var ex=recs.find(function(x){return x.id===id});if(!ex)add++;else if(Object.keys(P[id]).some(function(k){return String(ex[k]==null?"":ex[k])!==String(P[id][k]==null?"":P[id][k])}))upd++});return {add:add,upd:upd}}
+var seedShown=false;
+async function checkSeed(){
+  if(seedShown||!col||!recs)return;
+  try{var o=await (await fetch("spares-seed.json?v="+Date.now())).json();var d=seedDiff(o);if(!d.add&&!d.upd)return;seedShown=true;
+    var bar=document.createElement("div");bar.id="seedBar";bar.style.cssText="margin:8px 12px;padding:10px 12px;border-radius:10px;background:#eaf6ee;border:1px solid #b7dfc3;color:#14532d;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px";
+    bar.innerHTML="<span>New spare rates are ready: <b>"+d.add+" new</b> · <b>"+d.upd+" changed</b>. Existing rates you added are kept.</span>";
+    var bt=document.createElement("button");bt.className="btn primary";bt.textContent="Update rates now";bt.onclick=async function(){bt.disabled=true;bt.textContent="Updating…";try{var n=await importJSON(o,null);bar.textContent="Done: "+n.add+" added, "+n.upd+" updated, "+n.sup+" suppliers, "+n.off+" supplier prices added.";setTimeout(function(){bar.remove()},6000)}catch(e){bar.textContent="Stopped ("+(e&&e.code||"error")+"). Click again to continue.";seedShown=false}};
+    bar.appendChild(bt);var nt=$("note");nt.parentNode.insertBefore(bar,nt.nextSibling)}catch(e){}
+}
+setInterval(checkSeed,2500);
 $("importGo").onclick=async function(){
   var msg=$("importMsg");msg.textContent="";
+  var txt=$("importText").value.trim();
+  if(txt.charAt(0)==="{"){var btn0=$("importGo");btn0.disabled=true;try{var o=JSON.parse(txt);var n=await importJSON(o,msg);msg.textContent="Done: "+n.add+" added, "+n.upd+" updated, "+n.same+" unchanged, "+n.sup+" suppliers, "+n.off+" supplier prices added."}catch(e){msg.textContent="Could not read that file ("+(e&&e.message||"error")+")."}btn0.disabled=false;return}
   var rows=parseCSV($("importText").value);
   if(rows.length<2){msg.textContent="Nothing to import. You need a header row and data rows.";return}
   var head=rows[0].map(function(h){return h.trim().toLowerCase().replace(/[^a-z]/g,"")});
